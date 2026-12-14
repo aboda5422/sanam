@@ -63,6 +63,7 @@ export const ALL_ADMIN_PATHS = [
   "/admin/payments",
   "/admin/email-logs",
   "/admin/ratings",
+  "/admin/preparers",
   "/admin/announcements",
   "/admin/home",
   "/admin/settings",

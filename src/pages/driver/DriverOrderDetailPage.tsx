@@ -4,6 +4,8 @@ import { MapPin, Phone, User, Navigation, Loader2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useDriverAuth } from "@/hooks/useDriverAuth";
@@ -43,6 +45,8 @@ const DriverOrderDetailPage = () => {
   const [driverLocation, setDriverLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [mapLoaded, setMapLoaded] = useState(false);
   const [mapRef, setMapRef] = useState<HTMLDivElement | null>(null);
+  const [deliveryOtpInput, setDeliveryOtpInput] = useState("");
+  const [confirmingDelivery, setConfirmingDelivery] = useState(false);
   const locationToastShownRef = useRef(false);
   const { toast } = useToast();
 
@@ -144,7 +148,21 @@ const DriverOrderDetailPage = () => {
     const nextStatus = statusFlow[order.status].next;
 
     if (nextStatus === "delivered") {
-      const { error } = await supabase.rpc("complete_driver_delivery" as any, { p_order_id: order.id });
+      const otp = deliveryOtpInput.trim();
+      if (!/^\d{2}$/.test(otp)) {
+        toast({
+          title: "رمز التسليم مطلوب",
+          description: "أدخل الرمز المكوّن من خانتين كما يظهر لدى العميل",
+          variant: "destructive",
+        });
+        return;
+      }
+      setConfirmingDelivery(true);
+      const { error } = await supabase.rpc("complete_driver_delivery_with_otp" as any, {
+        p_order_id: order.id,
+        p_delivery_otp: otp,
+      });
+      setConfirmingDelivery(false);
       if (error) {
         toast({ title: "خطأ", description: error.message, variant: "destructive" });
         return;
@@ -276,6 +294,27 @@ const DriverOrderDetailPage = () => {
             </Card>
           )}
 
+          {order.status === "on_the_way" && (
+            <Card className="border-indigo-200">
+              <CardContent className="p-4 space-y-2">
+                <Label htmlFor="delivery-otp">رمز تأكيد التسليم من العميل (خانتان)</Label>
+                <Input
+                  id="delivery-otp"
+                  dir="ltr"
+                  inputMode="numeric"
+                  maxLength={2}
+                  placeholder="••"
+                  className="text-center text-2xl tracking-[0.4em] font-bold"
+                  value={deliveryOtpInput}
+                  onChange={(e) => setDeliveryOtpInput(e.target.value.replace(/\D/g, "").slice(0, 2))}
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  اطلب الرمز من العميل ثم أدخله لتأكيد التسليم
+                </p>
+              </CardContent>
+            </Card>
+          )}
+
           <div className="flex gap-3">
             {order.delivery_lat && order.delivery_lng && (
               <Button variant="outline" className="flex-1" onClick={openGoogleMaps}>
@@ -284,7 +323,8 @@ const DriverOrderDetailPage = () => {
               </Button>
             )}
             {statusFlow[order.status] && (
-              <Button className="flex-1" onClick={updateStatus}>
+              <Button className="flex-1" onClick={updateStatus} disabled={confirmingDelivery}>
+                {confirmingDelivery ? <Loader2 className="h-4 w-4 animate-spin ml-2" /> : null}
                 {statusFlow[order.status].label}
               </Button>
             )}

@@ -19,11 +19,13 @@ import { supabase } from "@/integrations/supabase/client";
 import { convertGuestAccount, isAnonymousUser } from "@/lib/guest";
 import { translateError } from "@/lib/error-messages";
 import { useToast } from "@/hooks/use-toast";
+import { useCart } from "@/contexts/CartContext";
 
 const PaymentResultPage = () => {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { clearCart, markConverted } = useCart();
   const [state, setState] = useState<"loading" | "success" | "failed">("loading");
   const [orderId, setOrderId] = useState<string | null>(null);
   const [isGuest, setIsGuest] = useState(false);
@@ -63,16 +65,35 @@ const PaymentResultPage = () => {
           body: { payment_id: paymentId },
         });
         if (error) throw error;
-        setOrderId(data?.order_id || null);
+        const oid = data?.order_id || null;
+        setOrderId(oid);
         const ok = data?.status === "paid";
         setState(ok ? "success" : "failed");
-        if (ok && guest) setAskGuestRegister(true);
+        if (ok) {
+          clearCart();
+          markConverted();
+          if (guest) setAskGuestRegister(true);
+        } else if (oid) {
+          // Failed/cancelled gateway payment: cancel unpaid pending order + restore stock via RPC
+          try {
+            await supabase.rpc("request_order_cancel" as any, {
+              p_order_id: oid,
+              p_reason: "إلغاء تلقائي بعد فشل/إلغاء الدفع الإلكتروني",
+            });
+          } catch (cleanupErr) {
+            console.warn("payment-fail cleanup", cleanupErr);
+          }
+        }
       } catch {
         setState(status === "paid" ? "success" : "failed");
+        if (status === "paid") {
+          clearCart();
+          markConverted();
+        }
       }
     };
     verify();
-  }, [params]);
+  }, [params, clearCart, markConverted]);
 
   return (
     <PaymentChrome showNavActions={state === "failed" || state === "loading"}>
@@ -119,12 +140,12 @@ const PaymentResultPage = () => {
       </div>
       <AlertDialog open={askGuestRegister} onOpenChange={setAskGuestRegister}>
         <AlertDialogContent dir="rtl">
-          <AlertDialogHeader>
-            <AlertDialogTitle>حفظ بياناتك كحساب؟</AlertDialogTitle>
-            <AlertDialogDescription>
-              أضف بريداً وكلمة مرور لتتبع طلباتك لاحقاً. المندوب سيصل إليك بالجوال والعنوان حتى بدون حساب.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
+            <AlertDialogHeader>
+              <AlertDialogTitle>حفظ بياناتك كحساب؟ (اختياري)</AlertDialogTitle>
+              <AlertDialogDescription>
+                يمكنك المتابعة بدون حساب. إن رغبت بتتبع الطلبات لاحقاً أضف بريداً وكلمة مرور. المندوب سيصل إليك بالجوال والعنوان حتى بدون حساب.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
           <div className="space-y-3 py-2">
             <div>
               <Label className="text-sm">البريد الإلكتروني (إلزامي)</Label>

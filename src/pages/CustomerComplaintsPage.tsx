@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ const statusMap: Record<ComplaintStatus, { label: string; color: string }> = {
 
 const CustomerComplaintsPage = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { verify: verifyRecaptcha } = useRecaptcha();
   const { selectedBranch } = useBranch();
@@ -46,6 +47,13 @@ const CustomerComplaintsPage = () => {
       setUser(session.user);
     });
   }, [navigate]);
+
+  useEffect(() => {
+    const orderFromQuery = searchParams.get("order");
+    if (!orderFromQuery) return;
+    setSelectedOrder(orderFromQuery);
+    setShowNew(true);
+  }, [searchParams]);
 
   const { data: orders } = useQuery({
     queryKey: ["my-orders-for-complaints", user?.id],
@@ -118,10 +126,12 @@ const CustomerComplaintsPage = () => {
         imageUrls.push(urlData.publicUrl);
       }
 
-      const order = (orders || []).find((o: any) => o.id === selectedOrder);
+      const linkedOrderId =
+        selectedOrder && selectedOrder !== "none" ? selectedOrder : null;
+      const order = (orders || []).find((o: any) => o.id === linkedOrderId);
       const { error } = await supabase.from("complaints").insert({
         user_id: user.id,
-        order_id: selectedOrder || null,
+        order_id: linkedOrderId,
         type,
         message,
         image_urls: imageUrls,
@@ -222,7 +232,7 @@ const CustomerComplaintsPage = () => {
       <Dialog open={showNew} onOpenChange={setShowNew}>
         <DialogContent className="max-w-lg" dir="rtl">
           <DialogHeader>
-            <DialogTitle>إرسال شكوى أو استفسار</DialogTitle>
+            <DialogTitle>إرسال شكوى أو اقتراح</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
             <div>
@@ -231,16 +241,19 @@ const CustomerComplaintsPage = () => {
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="complaint">شكوى</SelectItem>
-                  <SelectItem value="inquiry">استفسار</SelectItem>
+                  <SelectItem value="inquiry">اقتراح / استفسار</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div>
-              <Label>الطلب المتعلق (اختياري)</Label>
-              <Select value={selectedOrder} onValueChange={setSelectedOrder}>
-                <SelectTrigger><SelectValue placeholder="اختر الطلب" /></SelectTrigger>
+              <Label>ربط بطلب سابق (اختياري)</Label>
+              <Select
+                value={selectedOrder || "none"}
+                onValueChange={(v) => setSelectedOrder(v === "none" ? "" : v)}
+              >
+                <SelectTrigger><SelectValue placeholder="بدون طلب — شكوى عامة" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">بدون طلب محدد</SelectItem>
+                  <SelectItem value="none">بدون طلب — شكوى أو اقتراح عام</SelectItem>
                   {orders?.map(o => (
                     <SelectItem key={o.id} value={o.id}>
                       طلب #{o.order_number} - {new Date(o.created_at).toLocaleDateString("ar-SA")}
@@ -248,6 +261,9 @@ const CustomerComplaintsPage = () => {
                   ))}
                 </SelectContent>
               </Select>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                يمكنك الإرسال دون اختيار طلب. الربط اختياري للمتابعة الأدق.
+              </p>
             </div>
             <div>
               <Label>وصف المشكلة</Label>

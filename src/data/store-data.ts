@@ -13,6 +13,8 @@ export interface Product {
   inStock: boolean;
   isBestseller?: boolean;
   badge?: string;
+  /** Available stock at selected branch (when known). */
+  stockQuantity?: number;
 }
 
 export interface Category {

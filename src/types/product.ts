@@ -51,5 +51,6 @@ export function toLegacyProduct(p: Product) {
     inStock: p.is_active,
     isBestseller: p.is_featured,
     badge: p.original_price ? `${Math.round(((p.original_price - p.price) / p.original_price) * 100)}%-` : undefined,
+    stockQuantity: typeof p.stock_quantity === "number" ? p.stock_quantity : undefined,
   };
 }

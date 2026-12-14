@@ -3,9 +3,15 @@ import type { Product } from "@/data/store-data";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionId } from "@/hooks/usePageTracking";
 import { useBranch } from "@/contexts/BranchContext";
-import { remapCartItemsToBranch, summarizeCartRemapNotices } from "@/lib/remap-cart";
+import { remapCartItemsToBranch, refreshCartPricesForBranch, summarizeCartRemapNotices } from "@/lib/remap-cart";
 import { STORAGE_KEYS } from "@/lib/brand";
 import { toast } from "sonner";
+
+function clampQtyToStock(product: Product, quantity: number): number {
+  const stock = product.stockQuantity;
+  if (typeof stock !== "number" || !Number.isFinite(stock)) return Math.max(0, quantity);
+  return Math.max(0, Math.min(quantity, Math.floor(stock)));
+}
 
 export interface CartItem {
   product: Product;
@@ -149,15 +155,72 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [selectedBranch?.id]);
 
+  // Keep cart prices/stock in sync with live catalog while staying on the same branch.
+  useEffect(() => {
+    const branchId = selectedBranch?.id;
+    if (!branchId) return;
+    if (itemsRef.current.length === 0) return;
+
+    let cancelled = false;
+    const run = async () => {
+      try {
+        const result = await refreshCartPricesForBranch(itemsRef.current, branchId);
+        if (cancelled) return;
+        const changed =
+          result.notices.priceChanged.length > 0 ||
+          result.notices.qtyReduced.length > 0 ||
+          result.notices.unavailable.length > 0 ||
+          result.items.length !== itemsRef.current.length;
+        if (!changed) {
+          // Still refresh product snapshots (price/stock) even if notices empty but prices equal
+          const priceDrift = result.items.some((n, idx) => {
+            const old = itemsRef.current[idx];
+            return !old || old.product.id !== n.product.id || Math.abs(old.product.price - n.product.price) > 0.009;
+          });
+          if (!priceDrift && result.items.length === itemsRef.current.length) return;
+        }
+        setItems(result.items);
+        const lines = summarizeCartRemapNotices(result.notices);
+        if (lines.length) {
+          toast.message("تم تحديث السلة", { description: lines.join(" · "), duration: 7000 });
+        }
+      } catch (e) {
+        console.warn("[cart-price-refresh]", e);
+      }
+    };
+
+    void run();
+    const onFocus = () => void run();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [selectedBranch?.id]);
+
   const addItem = useCallback((product: Product, quantity = 1) => {
     setItems((prev) => {
       const existing = prev.find((i) => i.product.id === product.id);
       if (existing) {
+        const nextQty = clampQtyToStock(product.stockQuantity != null ? product : existing.product, existing.quantity + quantity);
+        if (nextQty <= 0) return prev.filter((i) => i.product.id !== product.id);
+        if (nextQty === existing.quantity) {
+          toast.message("تجاوزت الكمية المتوفرة في المخزون");
+          return prev;
+        }
         return prev.map((i) =>
-          i.product.id === product.id ? { ...i, quantity: i.quantity + quantity } : i
+          i.product.id === product.id
+            ? { ...i, product: { ...i.product, ...product, stockQuantity: product.stockQuantity ?? i.product.stockQuantity }, quantity: nextQty }
+            : i
         );
       }
-      return [...prev, { product, quantity }];
+      const qty = clampQtyToStock(product, quantity);
+      if (qty <= 0) {
+        toast.message("المنتج غير متوفر في المخزون حالياً");
+        return prev;
+      }
+      if (qty < quantity) toast.message("تم ضبط الكمية حسب المتوفر في المخزون");
+      return [...prev, { product, quantity: qty }];
     });
   }, []);
 
@@ -170,7 +233,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setItems((prev) => prev.filter((i) => i.product.id !== productId));
     } else {
       setItems((prev) =>
-        prev.map((i) => (i.product.id === productId ? { ...i, quantity } : i))
+        prev.map((i) => {
+          if (i.product.id !== productId) return i;
+          const capped = clampQtyToStock(i.product, quantity);
+          if (capped < quantity) toast.message("الكمية المتاحة في المخزون أقل من المطلوب");
+          return { ...i, quantity: capped };
+        }).filter((i) => i.quantity > 0)
       );
     }
   }, []);

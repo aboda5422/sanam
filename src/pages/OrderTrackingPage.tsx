@@ -78,7 +78,7 @@ const OrderTrackingPage = () => {
   useEffect(() => {
     fetchOrder();
 
-    // Subscribe to realtime updates
+    // Subscribe to realtime updates (orders must be in supabase_realtime publication)
     const channel = supabase
       .channel(`order-${id}`)
       .on("postgres_changes", {
@@ -91,7 +91,15 @@ const OrderTrackingPage = () => {
       })
       .subscribe();
 
-    return () => { supabase.removeChannel(channel); };
+    // Polling fallback if realtime is delayed or blocked
+    const poll = window.setInterval(() => {
+      void fetchOrder();
+    }, 8000);
+
+    return () => {
+      supabase.removeChannel(channel);
+      window.clearInterval(poll);
+    };
   }, [id]);
 
   const getCurrentStepIndex = () => {
@@ -289,6 +297,26 @@ const OrderTrackingPage = () => {
           </Card>
         )}
 
+        {/* Delivery OTP — show while out for delivery */}
+        {order.status === "on_the_way" && (order as any).delivery_otp && (
+          <Card className="mb-6 border-indigo-200 bg-indigo-50">
+            <CardContent className="p-4 text-center space-y-2">
+              <p className="font-bold text-sm text-indigo-900">
+                {t("رمز تأكيد التسليم", "Delivery confirmation code")}
+              </p>
+              <p className="text-3xl font-heading font-extrabold tracking-[0.35em] text-indigo-700" dir="ltr">
+                {String((order as any).delivery_otp).padStart(2, "0")}
+              </p>
+              <p className="text-xs text-indigo-800/80">
+                {t(
+                  "أعطِ هذا الرمز للمندوب عند الاستلام لإتمام التسليم",
+                  "Give this code to the driver on arrival to complete delivery",
+                )}
+              </p>
+            </CardContent>
+          </Card>
+        )}
+
         {/* Order chat with store */}
         <Card className="mb-6">
           <CardContent className="p-4">
@@ -345,23 +373,34 @@ const OrderTrackingPage = () => {
           </CardContent>
         </Card>
 
-        {/* Rating button for delivered orders */}
-        {order.status === "delivered" && order.driver_id && !hasRated && (
+        {/* Rating + complaint actions for delivered orders */}
+        {order.status === "delivered" && (
           <Card className="mt-4 border-yellow-200 bg-yellow-50">
-            <CardContent className="p-4 text-center">
-              <Star className="h-8 w-8 mx-auto text-yellow-500 mb-2" />
-              <p className="font-bold text-sm mb-2">{t("كيف كانت تجربة التوصيل؟", "How was your delivery?")}</p>
-              <Button onClick={() => setShowRating(true)} variant="outline" size="sm">
-                {t("قيّم المندوب", "Rate Driver")}
+            <CardContent className="p-4 text-center space-y-3">
+              {order.driver_id && !hasRated && (
+                <>
+                  <Star className="h-8 w-8 mx-auto text-yellow-500" />
+                  <p className="font-bold text-sm">{t("كيف كانت تجربة التوصيل؟", "How was your delivery?")}</p>
+                  <Button onClick={() => setShowRating(true)} variant="outline" size="sm">
+                    {t("قيّم المندوب", "Rate Driver")}
+                  </Button>
+                </>
+              )}
+              {hasRated && order.driver_id && (
+                <p className="text-xs text-muted-foreground">
+                  {t("✅ تم إرسال تقييمك، شكراً لك!", "✅ Your rating was submitted, thank you!")}
+                </p>
+              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                className="w-full sm:w-auto"
+                onClick={() => navigate(`/complaints?order=${order.id}`)}
+              >
+                {t("تقديم شكوى عن هذا الطلب", "File a complaint about this order")}
               </Button>
             </CardContent>
           </Card>
-        )}
-
-        {hasRated && order.status === "delivered" && (
-          <p className="text-center text-xs text-muted-foreground mt-4">
-            {t("✅ تم إرسال تقييمك، شكراً لك!", "✅ Your rating was submitted, thank you!")}
-          </p>
         )}
 
         {/* Rating Dialog */}

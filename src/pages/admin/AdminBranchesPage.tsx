@@ -91,6 +91,45 @@ const BranchPhoneEditor = ({
   );
 };
 
+const BranchNameEditor = ({
+  branch,
+  canEdit,
+  saving,
+  onSave,
+}: {
+  branch: BranchRow;
+  canEdit: boolean;
+  saving: boolean;
+  onSave: (name: string) => void;
+}) => {
+  const [name, setName] = useState(() => branch.name || "");
+  const dirty = name.trim() !== (branch.name || "").trim();
+
+  if (!canEdit) {
+    return <h3 className="font-semibold">{branch.name}</h3>;
+  }
+
+  return (
+    <div className="flex items-center gap-2 flex-wrap flex-1 min-w-0">
+      <Input
+        className="h-9 font-semibold max-w-xs"
+        value={name}
+        placeholder="اسم الفرع"
+        onChange={(e) => setName(e.target.value)}
+      />
+      <Button
+        type="button"
+        size="sm"
+        className="h-9"
+        disabled={!dirty || saving || name.trim().length < 2}
+        onClick={() => onSave(name.trim())}
+      >
+        {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "حفظ الاسم"}
+      </Button>
+    </div>
+  );
+};
+
 const BranchCityEditor = ({
   branch,
   canEdit,
@@ -359,6 +398,19 @@ const AdminBranchesContent = () => {
     onError: (e: any) => toast.error(e?.message || "تعذر حفظ المدينة"),
   });
 
+  const saveNameMutation = useMutation({
+    mutationFn: async ({ id, name }: { id: string; name: string }) => {
+      if (name.trim().length < 2) throw new Error("اسم الفرع قصير جداً");
+      const { error } = await supabase.from("branches").update({ name: name.trim() }).eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-branches"] });
+      toast.success("تم حفظ اسم الفرع");
+    },
+    onError: (e: any) => toast.error(e?.message || "تعذر حفظ اسم الفرع"),
+  });
+
   const saveManagersMutation = useMutation({
     mutationFn: async ({ branchId, userIds }: { branchId: string; userIds: string[] }) => {
       // Only touch access rows for THIS branch
@@ -530,7 +582,13 @@ const AdminBranchesContent = () => {
             return (
               <div key={b.id} className="bg-card rounded-xl border p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-semibold">{b.name}</h3>
+                  <BranchNameEditor
+                    key={`${b.id}-name-${b.name}`}
+                    branch={b}
+                    canEdit={isSuperAdmin || (scopedBranchIds || []).includes(b.id)}
+                    saving={saveNameMutation.isPending && saveNameMutation.variables?.id === b.id}
+                    onSave={(name) => saveNameMutation.mutate({ id: b.id, name })}
+                  />
                   <div className="flex items-center gap-4">
                     <Button
                       type="button"

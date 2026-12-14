@@ -9,11 +9,13 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { Search, Loader2, Eye, XCircle, Undo2, MapPin, MessageSquare } from "lucide-react";
+import { Search, Loader2, Eye, XCircle, Undo2, MapPin, MessageSquare, Printer } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
+import { applyBranchFilter } from "@/lib/branch-scope";
 import { mapsLinkFromCoords, parseMapsCoords } from "@/lib/maps-link";
+import { openOrderInvoice } from "@/lib/order-invoice";
 import OrderChatPanel from "@/components/orders/OrderChatPanel";
 
 const OPEN_STATUSES = new Set(["pending", "assigned", "preparing", "ready"]);
@@ -109,7 +111,7 @@ function orderDeliveryCoords(order: {
 }
 
 const AdminOrdersContent = () => {
-  const { scopedBranchIds, isSuperAdmin } = useAdminAuth();
+  const { scopedBranchIds } = useAdminAuth();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState("");
@@ -124,6 +126,7 @@ const AdminOrdersContent = () => {
   const [refunding, setRefunding] = useState(false);
   const [chatOrder, setChatOrder] = useState<any | null>(null);
   const [chatSeenTick, setChatSeenTick] = useState(0);
+  const [printingInvoice, setPrintingInvoice] = useState(false);
 
   useEffect(() => {
     const status = searchParams.get("status");
@@ -138,11 +141,8 @@ const AdminOrdersContent = () => {
         .from("orders")
         .select("*, order_items(*), branches(name, slug)")
         .order("created_at", { ascending: false });
-      if (scopedBranchIds && scopedBranchIds.length > 0) {
-        q = q.in("branch_id", scopedBranchIds);
-      } else if (!isSuperAdmin) {
-        return [];
-      }
+      // null scopedBranchIds = كل الفروع المسموحة (مثل AdminSalesPage) — لا تُرجع [] لغير site_admin
+      q = applyBranchFilter(q, scopedBranchIds);
       const { data, error } = await q;
       if (error) throw error;
       return data;
@@ -411,7 +411,16 @@ const AdminOrdersContent = () => {
                       })()}
                       <p className="text-[10px] text-muted-foreground mt-1">{isCashMethod(o.payment_method) ? "نقدي" : "إلكتروني"}</p>
                     </td>
-                    <td className="p-3 text-xs text-muted-foreground">{new Date(o.created_at).toLocaleDateString("ar-SA")}</td>
+                    <td className="p-3 text-xs text-muted-foreground">
+                      {new Date(o.created_at).toLocaleString("ar-SA", {
+                        year: "numeric",
+                        month: "numeric",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        second: "2-digit",
+                      })}
+                    </td>
                     <td className="p-3 text-center">
                       <div className="flex items-center justify-center gap-1">
                         <Button variant="ghost" size="icon" onClick={() => setSelectedOrder(o)} title="عرض التفاصيل"><Eye className="h-4 w-4" /></Button>
@@ -512,6 +521,24 @@ const AdminOrdersContent = () => {
                   <span>الإجمالي</span><span>{selectedOrder.total?.toFixed(2)} ر.س</span>
                 </div>
               </div>
+              <Button
+                variant="outline"
+                className="w-full gap-2"
+                disabled={printingInvoice}
+                onClick={async () => {
+                  setPrintingInvoice(true);
+                  try {
+                    await openOrderInvoice(selectedOrder);
+                  } catch (e: any) {
+                    toast.error(e?.message || "تعذر فتح الفاتورة");
+                  } finally {
+                    setPrintingInvoice(false);
+                  }
+                }}
+              >
+                {printingInvoice ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
+                طباعة / مشاركة الفاتورة
+              </Button>
             </div>
           )}
         </DialogContent>

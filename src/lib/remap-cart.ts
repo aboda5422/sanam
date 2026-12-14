@@ -70,7 +70,7 @@ export async function remapCartItemsToBranch(
     if (key) byCatalog.set(key, row);
   }
 
-  const next: CartItem[] = [];
+  const next: { product: LegacyProduct; quantity: number }[] = [];
   for (const line of items) {
     const catalogId = oldToCatalog.get(line.product.id) || line.product.id;
     const match = byCatalog.get(catalogId);
@@ -114,6 +114,14 @@ export async function remapCartItemsToBranch(
   }
 
   return { items: next, notices };
+}
+
+/** Refresh cart line prices/stock against the current branch catalog (same branch). */
+export async function refreshCartPricesForBranch(
+  items: RemappableCartItem[],
+  branchId: string,
+): Promise<CartRemapResult> {
+  return remapCartItemsToBranch(items, branchId);
 }
 
 export function summarizeCartRemapNotices(notices: CartRemapNotice): string[] {

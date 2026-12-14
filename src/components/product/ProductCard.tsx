@@ -5,6 +5,7 @@ import type { Product } from "@/types/product";
 import { toLegacyProduct } from "@/types/product";
 import { SmartImage } from "@/components/ui/SmartImage";
 import { Link } from "react-router-dom";
+import { productDisplayName } from "@/lib/product-display";
 
 interface ProductCardProps {
   product: Product;
@@ -20,7 +21,7 @@ const ProductCard = ({ product, priority = false }: ProductCardProps) => {
   const discount = product.original_price
     ? Math.round(((product.original_price - product.price) / product.original_price) * 100)
     : 0;
-  const displayName = lang === "en" && product.name_en ? product.name_en : product.name;
+  const displayName = productDisplayName(product, lang);
   const sar = t("ر.س", "SAR");
   const isPlaceholder =
     !product.image ||

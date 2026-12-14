@@ -22,6 +22,7 @@ import {
 } from "@/lib/seo";
 import { SmartImage } from "@/components/ui/SmartImage";
 import { optimizeImageUrl } from "@/lib/image-url";
+import { categoryDisplayName, productDisplayName } from "@/lib/product-display";
 
 const ProductPage = () => {
   const { id } = useParams<{ id: string }>();
@@ -62,16 +63,8 @@ const ProductPage = () => {
     : [];
   const mainImage = activeImage || gallery[0] || "/placeholder.webp";
 
-  const displayName = product
-    ? lang === "en" && product.name_en
-      ? product.name_en
-      : product.name
-    : "";
-  const categoryName = category
-    ? lang === "en"
-      ? category.name_en || category.name
-      : category.name
-    : "";
+  const displayName = product ? productDisplayName(product, lang) : "";
+  const categoryName = category ? categoryDisplayName(category, lang) : "";
   const sar = t("ر.س", "SAR");
 
   const seoJsonLd = useMemo(() => {

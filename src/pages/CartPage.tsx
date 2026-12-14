@@ -68,9 +68,13 @@ const CartPage = () => {
                 lang === "en" && product.nameEn ? product.nameEn : product.name;
               return (
                 <div key={product.id} className="flex gap-4 bg-card rounded-xl border p-4">
-                  <img src={product.image} alt={displayName} className="w-20 h-20 rounded-lg object-cover" />
-                  <div className="flex-1">
-                    <h3 className="font-heading font-semibold">{displayName}</h3>
+                  <Link to={`/product/${product.id}`} className="shrink-0">
+                    <img src={product.image} alt={displayName} className="w-20 h-20 rounded-lg object-cover hover:opacity-90 transition-opacity" />
+                  </Link>
+                  <div className="flex-1 min-w-0">
+                    <Link to={`/product/${product.id}`} className="hover:text-primary transition-colors">
+                      <h3 className="font-heading font-semibold">{displayName}</h3>
+                    </Link>
                     <p className="text-sm text-muted-foreground">{product.unit}</p>
                     <div className="flex items-center justify-between mt-2">
                       <div className="flex items-center gap-2">

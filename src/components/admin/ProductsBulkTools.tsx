@@ -27,11 +27,19 @@ type Props = {
   productsCount: number;
   scopedBranchIds?: string[] | null;
   writeBranchId?: string | null;
+  /** Permanent bulk delete is restricted to site_admin */
+  canHardDeleteAll?: boolean;
 };
 
 const BATCH_SIZE = 50;
 
-const ProductsBulkTools = ({ categories, productsCount, scopedBranchIds, writeBranchId: targetBranchId }: Props) => {
+const ProductsBulkTools = ({
+  categories,
+  productsCount,
+  scopedBranchIds,
+  writeBranchId: targetBranchId,
+  canHardDeleteAll = false,
+}: Props) => {
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -85,6 +93,10 @@ const ProductsBulkTools = ({ categories, productsCount, scopedBranchIds, writeBr
   };
 
   const handleDeleteAll = async () => {
+    if (!canHardDeleteAll) {
+      toast.error("الحذف الجماعي النهائي متاح للمدير العام فقط");
+      return;
+    }
     if (deleteConfirmText.trim() !== "حذف") return;
     setDeleting(true);
     try {
@@ -217,23 +229,25 @@ const ProductsBulkTools = ({ categories, productsCount, scopedBranchIds, writeBr
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {/* Delete all */}
-          <button
-            type="button"
-            onClick={() => {
-              setDeleteConfirmText("");
-              setDeleteOpen(true);
-            }}
-            className="group flex flex-col items-center gap-2 rounded-xl border border-red-300 bg-white/90 px-3 py-4 text-center transition hover:border-red-500 hover:bg-red-50 hover:shadow-md"
-          >
-            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-red-600 group-hover:bg-red-600 group-hover:text-white transition">
-              <Trash2 className="h-6 w-6" />
-            </span>
-            <span className="text-sm font-semibold text-red-700">حذف كل المنتجات</span>
-            <span className="text-[11px] text-muted-foreground leading-snug">
-              يحذف المنتجات فقط ({productsCount}) — الأقسام تبقى كما هي
-            </span>
-          </button>
+          {/* Delete all — site_admin only */}
+          {canHardDeleteAll && (
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteConfirmText("");
+                setDeleteOpen(true);
+              }}
+              className="group flex flex-col items-center gap-2 rounded-xl border border-red-300 bg-white/90 px-3 py-4 text-center transition hover:border-red-500 hover:bg-red-50 hover:shadow-md"
+            >
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-red-600 group-hover:bg-red-600 group-hover:text-white transition">
+                <Trash2 className="h-6 w-6" />
+              </span>
+              <span className="text-sm font-semibold text-red-700">حذف كل المنتجات</span>
+              <span className="text-[11px] text-muted-foreground leading-snug">
+                يحذف المنتجات فقط ({productsCount}) — الأقسام تبقى كما هي
+              </span>
+            </button>
+          )}
 
           {/* Download template */}
           <button

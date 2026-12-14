@@ -51,7 +51,7 @@ const ProfilePage = () => {
     if (tabFromUrl === "orders") navigate("/orders", { replace: true });
   }, [tabFromUrl, navigate]);
 
-  const [form, setForm] = useState({ full_name: "", phone: "", address: "", city: "مكة المكرمة" });
+  const [form, setForm] = useState({ full_name: "", phone: "", address: "", city: "" });
   const [editingProfile, setEditingProfile] = useState(false);
   const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState("");
@@ -138,9 +138,9 @@ const ProfilePage = () => {
         setProfile(profileRes.data);
         setForm({
           full_name: profileRes.data.full_name || session.user.user_metadata?.full_name || "",
-          phone: profileRes.data.phone || "",
+          phone: profileRes.data.phone || session.user.user_metadata?.phone || "",
           address: profileRes.data.address || "",
-          city: profileRes.data.city || "مكة المكرمة",
+          city: profileRes.data.city || "",
         });
       } else {
         setForm(f => ({ ...f, full_name: session.user.user_metadata?.full_name || "" }));
@@ -178,16 +178,25 @@ const ProfilePage = () => {
       return;
     }
     setCancelling(true);
-    const { error } = await supabase.from("orders").update({
-      status: "cancelled" as any,
-      notes: cancelReason.trim(),
-    }).eq("id", cancelOrderId);
-
-    if (error) {
-      toast.error(t("فشل إلغاء الطلب", "Failed to cancel order"));
+    const { data, error } = await supabase.rpc("request_order_cancel" as any, {
+      p_order_id: cancelOrderId,
+      p_reason: cancelReason.trim(),
+    });
+    const result = data as { success?: boolean; code?: string } | null;
+    if (error || !result?.success) {
+      const code = result?.code || error?.message || "";
+      toast.error(
+        code === "not_allowed"
+          ? t("لا يمكن إلغاء هذا الطلب في حالته الحالية", "This order cannot be cancelled in its current status")
+          : t("فشل إلغاء الطلب", "Failed to cancel order"),
+      );
     } else {
-      toast.success(t("تم إلغاء الطلب بنجاح", "Order cancelled successfully"));
-      setOrders(prev => prev.map(o => o.id === cancelOrderId ? { ...o, status: "cancelled", notes: cancelReason } : o));
+      toast.success(t("تم إرسال طلب الإلغاء", "Cancellation request submitted"));
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === cancelOrderId ? { ...o, status: "cancelled", notes: cancelReason } : o,
+        ),
+      );
     }
     setCancelOrderId(null);
     setCancelReason("");
@@ -341,7 +350,7 @@ const ProfilePage = () => {
                             full_name: profile?.full_name || user?.user_metadata?.full_name || "",
                             phone: profile?.phone || "",
                             address: profile?.address || "",
-                            city: profile?.city || "مكة المكرمة",
+                            city: profile?.city || "",
                           });
                           setEditingProfile(false);
                         }}
@@ -639,6 +648,18 @@ const ProfilePage = () => {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => navigate("/complaints")}
+                    className="flex w-full items-center gap-3 rounded-xl border bg-card px-4 py-3.5 text-start transition-colors hover:bg-muted/50"
+                  >
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-700">
+                      <AlertTriangle className="h-5 w-5" />
+                    </span>
+                    <span className="flex-1 text-sm font-medium">
+                      {t("شكاوى واقتراحات", "Complaints & suggestions")}
+                    </span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setShowPasswordForm((v) => !v)}

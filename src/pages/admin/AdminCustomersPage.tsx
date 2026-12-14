@@ -47,7 +47,9 @@ interface CustomerProfile {
   id: string;
   user_id: string;
   full_name: string | null;
+  display_name?: string | null;
   phone: string | null;
+  branch_name?: string | null;
   city: string | null;
   status: string;
   discount_percent: number;
@@ -124,8 +126,12 @@ const customerExportValue = (c: CustomerProfile, col: ExportColumnId): string | 
   }
 };
 
+const isGuestLabel = (name?: string | null) =>
+  !!name && /^ضيف\s*#?\s*\d+/i.test(name.trim());
+
 const AdminCustomersPage = () => {
-  const { scopedBranchIds } = useAdminAuth();
+  const { scopedBranchIds, isSuperAdmin, branches, filterBranchId } = useAdminAuth();
+  const showBranchColumn = !filterBranchId;
   const [customers, setCustomers] = useState<CustomerProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -162,7 +168,7 @@ const AdminCustomersPage = () => {
 
     const { data: orders } = await supabase
       .from("orders")
-      .select("user_id, total, national_address, created_at, branch_id");
+      .select("user_id, total, national_address, created_at, branch_id, customer_name, customer_phone");
 
     const scopedOrders = (orders || []).filter((o) => {
       if (!o.user_id) return false;
@@ -177,42 +183,71 @@ const AdminCustomersPage = () => {
       customerProfiles = customerProfiles.filter((p) => allowed.has(p.user_id));
     }
 
+    const branchNameById = new Map((branches || []).map((b: any) => [b.id, b.name as string]));
     const orderStats: Record<string, { count: number; total: number }> = {};
     const nationalByUser = new Map<string, { address: string; at: number }>();
-    scopedOrders.forEach(o => {
+    const latestOrderByUser = new Map<
+      string,
+      { name?: string | null; phone?: string | null; branch_id?: string | null; at: number }
+    >();
+    scopedOrders.forEach((o) => {
       if (!o.user_id) return;
       if (!orderStats[o.user_id]) orderStats[o.user_id] = { count: 0, total: 0 };
       orderStats[o.user_id].count++;
       orderStats[o.user_id].total += Number(o.total);
+      const at = new Date(o.created_at).getTime();
       const na = (o as any).national_address?.trim();
       if (na) {
-        const at = new Date(o.created_at).getTime();
         const prev = nationalByUser.get(o.user_id);
         if (!prev || at > prev.at) nationalByUser.set(o.user_id, { address: na, at });
+      }
+      const prevOrder = latestOrderByUser.get(o.user_id);
+      if (!prevOrder || at > prevOrder.at) {
+        latestOrderByUser.set(o.user_id, {
+          name: (o as any).customer_name,
+          phone: (o as any).customer_phone,
+          branch_id: o.branch_id,
+          at,
+        });
       }
     });
 
     const { data: emails } = await supabase.rpc("admin_customer_emails");
     const emailByUser = new Map((emails || []).map((r) => [r.user_id, r.email || ""]));
 
-    const enriched = customerProfiles.map(p => ({
-      ...p,
-      status: (p as any).status || "active",
-      discount_percent: (p as any).discount_percent || 0,
-      email: (() => {
-        const em = emailByUser.get(p.user_id) || "";
-        return em.endsWith("@staff.sanam") ? "" : em;
-      })(),
-      national_address: nationalByUser.get(p.user_id)?.address || null,
-      order_count: orderStats[p.user_id]?.count || 0,
-      total_spent: orderStats[p.user_id]?.total || 0,
-    }));
+    const enriched = customerProfiles.map((p) => {
+      const latest = latestOrderByUser.get(p.user_id);
+      const profileName = (p.full_name || "").trim();
+      const orderName = (latest?.name || "").trim();
+      const displayName =
+        profileName && !isGuestLabel(profileName)
+          ? profileName
+          : orderName && !isGuestLabel(orderName)
+            ? orderName
+            : profileName || orderName || null;
+      return {
+        ...p,
+        status: (p as any).status || "active",
+        discount_percent: (p as any).discount_percent || 0,
+        email: (() => {
+          const em = emailByUser.get(p.user_id) || "";
+          return em.endsWith("@staff.sanam") || em.endsWith("@staff.tomo") ? "" : em;
+        })(),
+        national_address: nationalByUser.get(p.user_id)?.address || null,
+        order_count: orderStats[p.user_id]?.count || 0,
+        total_spent: orderStats[p.user_id]?.total || 0,
+        display_name: displayName,
+        city: p.city || null,
+        phone: p.phone || latest?.phone || null,
+        branch_name: latest?.branch_id ? branchNameById.get(latest.branch_id) || null : null,
+      };
+    });
 
     setCustomers(enriched);
     setLoading(false);
   };
 
-  useEffect(() => { fetchCustomers(); }, [scopedBranchIds]);
+  useEffect(() => { fetchCustomers(); }, [scopedBranchIds, branches]);
 
   const filtered = customers.filter(c => {
     const matchSearch = !search ||
@@ -456,16 +491,18 @@ const AdminCustomersPage = () => {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button
-            size="sm"
-            variant="outline"
-            className="text-destructive"
-            disabled={noneSelected}
-            onClick={() => setDeleteOpen(true)}
-          >
-            <Trash2 className="ml-1 h-4 w-4" />
-            حذف
-          </Button>
+          {isSuperAdmin && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-destructive"
+              disabled={noneSelected}
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Trash2 className="ml-1 h-4 w-4" />
+              حذف
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"
@@ -490,13 +527,20 @@ const AdminCustomersPage = () => {
           </Card>
         ) : (
           <div className="rounded-xl border overflow-hidden bg-card">
-            <div className="grid grid-cols-[auto_minmax(8rem,1.2fr)_minmax(6rem,0.8fr)_minmax(8rem,1fr)_minmax(6rem,0.8fr)_auto_auto] gap-3 items-center px-4 py-2 text-xs font-medium text-muted-foreground bg-muted/40 border-b">
+            <div
+              className={`grid gap-3 items-center px-4 py-2 text-xs font-medium text-muted-foreground bg-muted/40 border-b ${
+                showBranchColumn
+                  ? "grid-cols-[auto_minmax(8rem,1.2fr)_minmax(5rem,0.7fr)_minmax(6rem,0.8fr)_minmax(7rem,1fr)_minmax(5rem,0.7fr)_auto_auto]"
+                  : "grid-cols-[auto_minmax(8rem,1.2fr)_minmax(6rem,0.8fr)_minmax(8rem,1fr)_minmax(6rem,0.8fr)_auto_auto]"
+              }`}
+            >
               <Checkbox
                 checked={allFilteredSelected}
                 onCheckedChange={toggleSelectAll}
                 aria-label="تحديد الكل"
               />
               <span>الاسم</span>
+              {showBranchColumn && <span className="justify-self-start">الفرع</span>}
               <span className="justify-self-start">الجوال</span>
               <span className="justify-self-start">الإيميل</span>
               <span className="justify-self-start">العنوان المختصر</span>
@@ -510,19 +554,30 @@ const AdminCustomersPage = () => {
                 return (
                   <div
                     key={customer.id}
-                    className={`grid grid-cols-[auto_minmax(8rem,1.2fr)_minmax(6rem,0.8fr)_minmax(8rem,1fr)_minmax(6rem,0.8fr)_auto_auto] gap-3 items-center px-4 py-3 hover:bg-muted/30 transition-colors ${checked ? "bg-primary/5" : ""}`}
+                    className={`grid gap-3 items-center px-4 py-3 hover:bg-muted/30 transition-colors ${checked ? "bg-primary/5" : ""} ${
+                      showBranchColumn
+                        ? "grid-cols-[auto_minmax(8rem,1.2fr)_minmax(5rem,0.7fr)_minmax(6rem,0.8fr)_minmax(7rem,1fr)_minmax(5rem,0.7fr)_auto_auto]"
+                        : "grid-cols-[auto_minmax(8rem,1.2fr)_minmax(6rem,0.8fr)_minmax(8rem,1fr)_minmax(6rem,0.8fr)_auto_auto]"
+                    }`}
                   >
                     <Checkbox
                       checked={checked}
                       onCheckedChange={() => toggleSelect(customer.user_id)}
                     />
                     <button type="button" className="min-w-0 text-right" onClick={() => toggleSelect(customer.user_id)}>
-                      <p className="font-semibold text-sm truncate">{customer.full_name || "بدون اسم"}</p>
+                      <p className="font-semibold text-sm truncate">
+                        {customer.display_name || customer.full_name || "بدون اسم"}
+                      </p>
                       <p className="text-[11px] text-muted-foreground truncate">
                         {customer.city || "بدون مدينة"}
                         {customer.discount_percent > 0 ? ` · خصم ${customer.discount_percent}%` : ""}
                       </p>
                     </button>
+                    {showBranchColumn && (
+                      <span className="text-sm text-muted-foreground justify-self-start truncate">
+                        {customer.branch_name || "—"}
+                      </span>
+                    )}
                     {empty(customer.phone) ? (
                       <span className="text-sm text-muted-foreground justify-self-start">لا يوجد</span>
                     ) : (

@@ -268,7 +268,7 @@ const AdminProductsPage = () => {
     stock_quantity: "",
   });
 
-  const { scopedBranchIds, filterBranchId, branches } = useAdminAuth();
+  const { scopedBranchIds, filterBranchId, branches, isSuperAdmin } = useAdminAuth();
   const deferredSearch = useDeferredValue(search);
   const effectiveBranchId = filterBranchId || writeBranchId(filterBranchId, scopedBranchIds);
   const showBranchColumns = !filterBranchId && (branches?.length ?? 0) > 1;
@@ -2196,6 +2196,7 @@ const AdminProductsPage = () => {
         productsCount={products?.length || 0}
         scopedBranchIds={scopedBranchIds}
         writeBranchId={writeBranchId(filterBranchId, scopedBranchIds)}
+        canHardDeleteAll={isSuperAdmin}
       />
 
       {/* Add/Edit Dialog */}

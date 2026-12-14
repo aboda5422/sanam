@@ -203,12 +203,24 @@ const CheckoutPage = () => {
             ((guest || guestFromProfile) && (profile as any).guest_number)
               ? `ضيف #${(profile as any).guest_number}`
               : profile.full_name;
-          setName(guestLabel || session.user.user_metadata?.full_name || "");
-          setPhone(profile.phone || "");
-          setSavedPhone(profile.phone || "");
+          const resolvedName =
+            (guest || guestFromProfile
+              ? (session.user.user_metadata?.full_name || guestLabel || "")
+              : (profile.full_name || session.user.user_metadata?.full_name || "")) || "";
+          const resolvedPhone =
+            profile.phone ||
+            session.user.user_metadata?.phone ||
+            "";
+          setName(resolvedName);
+          setPhone(resolvedPhone);
+          setSavedPhone(resolvedPhone);
           setCustomerDiscountPercent(Number((profile as any).discount_percent) || 0);
         } else if (guest) {
-          setName("ضيف");
+          setName(session.user.user_metadata?.full_name || "ضيف");
+          setPhone(session.user.user_metadata?.phone || "");
+        } else {
+          setName(session.user.user_metadata?.full_name || "");
+          setPhone(session.user.user_metadata?.phone || "");
         }
         // Restore delivery address for this session/user (guests included).
         const { data: defaultAddr } = await supabase
@@ -296,9 +308,14 @@ const CheckoutPage = () => {
         description: `مرحباً ${profile.displayName}`,
       });
     } catch (err: any) {
+      const raw = err?.message || String(err);
+      const hint =
+        /anonymous|signups not allowed|disabled/i.test(raw)
+          ? "تسجيل الزائر غير مفعّل في إعدادات المصادقة. سجّل حساباً عادياً أو فعّل Anonymous من لوحة Supabase."
+          : translateError(raw);
       toast({
         title: "تعذرت المتابعة كزائر",
-        description: translateError(err?.message || String(err)),
+        description: hint,
         variant: "destructive",
       });
     } finally {
@@ -474,9 +491,9 @@ const CheckoutPage = () => {
         <AlertDialog open={askGuestRegister} onOpenChange={setAskGuestRegister}>
           <AlertDialogContent dir="rtl">
             <AlertDialogHeader>
-              <AlertDialogTitle>حفظ بياناتك كحساب؟</AlertDialogTitle>
+              <AlertDialogTitle>حفظ بياناتك كحساب؟ (اختياري)</AlertDialogTitle>
               <AlertDialogDescription>
-                أضف بريداً وكلمة مرور لتتبع طلباتك لاحقاً. المندوب سيصل إليك بالجوال والعنوان حتى بدون حساب.
+                يمكنك المتابعة بدون حساب. إن رغبت بتتبع الطلبات لاحقاً أضف بريداً وكلمة مرور. المندوب سيصل إليك بالجوال والعنوان حتى بدون حساب.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <div className="space-y-3 py-2">
@@ -632,56 +649,87 @@ const CheckoutPage = () => {
       return;
     }
 
-    const { data: order, error: orderError } = await supabase
-      .from("orders")
-      .insert({
-        user_id: user.id,
-        customer_name: name,
-        customer_phone: normalizeSaudiMobile(phone),
-        delivery_address: selectedAddress?.address || (hasNational ? `العنوان الوطني: ${national}` : ""),
-        delivery_lat: hasCoords ? selectedAddress!.lat : null,
-        delivery_lng: hasCoords ? selectedAddress!.lng : null,
-        subtotal: totalPrice,
-        discount_percent: discountPercent,
-        discount_amount: discountAmount,
-        delivery_fee: delivery,
-        total,
-        status: "pending",
-        payment_method: effectivePayment === "cash" ? "cash" : "online",
-        branch_id: selectedBranch.id,
-        national_address: hasNational ? national : null,
-        notes: [
-          `وقت التوصيل: ${selectedTime}`,
-          `الفرع: ${selectedBranch.name}`,
-          ...cartSectionRules.notices.map((n) => `تنبيه: ${n}`),
-        ].join(" | "),
-      } as any)
-      .select()
-      .single();
+    const trimmedName = name.trim();
+    const orderPayload = {
+      user_id: user.id,
+      customer_name: trimmedName || (isGuest ? "ضيف" : trimmedName),
+      customer_phone: normalizeSaudiMobile(phone),
+      delivery_address: selectedAddress?.address || (hasNational ? `العنوان الوطني: ${national}` : ""),
+      delivery_lat: hasCoords ? selectedAddress!.lat : null,
+      delivery_lng: hasCoords ? selectedAddress!.lng : null,
+      subtotal: totalPrice,
+      discount_percent: discountPercent,
+      discount_amount: discountAmount,
+      delivery_fee: delivery,
+      total,
+      status: "pending",
+      payment_method: effectivePayment === "cash" ? "cash" : "online",
+      branch_id: selectedBranch.id,
+      national_address: hasNational ? national : null,
+      notes: [
+        `وقت التوصيل: ${selectedTime}`,
+        `الفرع: ${selectedBranch.name}`,
+        ...cartSectionRules.notices.map((n) => `تنبيه: ${n}`),
+      ].join(" | "),
+    };
 
-    if (orderError || !order) {
-      setProcessing(false);
-      const msg = orderError?.message || "";
-      const outOfZone = /خارج نطاق|delivery/i.test(msg);
-      toast({
-        title: outOfZone ? "خارج نطاق التوصيل" : "حدث خطأ أثناء إنشاء الطلب",
-        description: outOfZone ? OUT_OF_SERVICE_MESSAGE : undefined,
-        variant: "destructive",
-      });
-      return;
-    }
-
-    // Create order items
-    const orderItems = items.map(({ product, quantity }) => ({
-      order_id: order.id,
+    const stockItems = items.map(({ product, quantity }) => ({
+      product_id: product.id,
       product_name: product.name,
       product_image: product.image || null,
       unit_price: product.price,
       quantity,
       total_price: product.price * quantity,
+      unit: product.unit || null,
     }));
 
-    await supabase.from("order_items").insert(orderItems);
+    const { data: stockResult, error: orderError } = await supabase.rpc(
+      "create_order_with_stock" as any,
+      { p_order: orderPayload, p_items: stockItems },
+    );
+
+    const result = stockResult as
+      | { success?: boolean; code?: string; order?: { id: string }; unavailable?: { name?: string; available?: number }[] }
+      | null;
+
+    if (orderError || !result?.success || !result.order?.id) {
+      setProcessing(false);
+      const msg = orderError?.message || "";
+      if (result?.code === "out_of_stock" || /OUT_OF_STOCK/i.test(msg)) {
+        const names = (result?.unavailable || [])
+          .slice(0, 3)
+          .map((u) => u.name || "منتج")
+          .join("، ");
+        toast({
+          title: "كمية غير متوفرة في المخزون",
+          description: names
+            ? `راجع: ${names}. حدّث السلة أو قلل الكمية.`
+            : "بعض المنتجات تجاوزت المخزون المتاح.",
+          variant: "destructive",
+        });
+        return;
+      }
+      const outOfZone = /خارج نطاق|delivery/i.test(msg);
+      toast({
+        title: outOfZone ? "خارج نطاق التوصيل" : "حدث خطأ أثناء إنشاء الطلب",
+        description: outOfZone ? OUT_OF_SERVICE_MESSAGE : msg || undefined,
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const order = result.order;
+
+    // Keep profile contact data in sync for next checkout / admin customers list
+    if (!isGuest && (trimmedName || phone)) {
+      void supabase
+        .from("profiles")
+        .update({
+          ...(trimmedName ? { full_name: trimmedName } : {}),
+          ...(phone ? { phone: normalizeSaudiMobile(phone) } : {}),
+        } as any)
+        .eq("user_id", user.id);
+    }
 
     // Cash on delivery → done
     if (effectivePayment === "cash") {
@@ -695,9 +743,9 @@ const CheckoutPage = () => {
       return;
     }
 
-    // Online payment → Moyasar form on /pay/:orderId
+    // Online payment → Moyasar form. Keep cart until payment succeeds so a failed/cancelled
+    // payment does not force empty cart + duplicate pending-looking orders in UX.
     markConverted();
-    clearCart();
     navigate(`/pay/${order.id}`);
     setProcessing(false);
   };
@@ -752,7 +800,7 @@ const CheckoutPage = () => {
     }
     if (normalizedPhone !== phone) setPhone(normalizedPhone);
 
-    if (!isGuest && !name) {
+    if (!isGuest && !name.trim()) {
       toast({ title: "يرجى تعبئة الاسم", variant: "destructive" });
       return;
     }

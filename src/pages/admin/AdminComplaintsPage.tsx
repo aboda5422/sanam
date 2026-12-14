@@ -140,6 +140,42 @@ const AdminComplaintsPage = () => {
     filterStatus === "all" ? true : c.status === filterStatus
   );
 
+  const metaUserIds = Array.from(new Set((filtered || []).map((c) => c.user_id).filter(Boolean)));
+  const metaOrderIds = Array.from(
+    new Set((filtered || []).map((c) => c.order_id).filter(Boolean) as string[]),
+  );
+  const { data: meta } = useQuery({
+    queryKey: ["admin-complaints-meta", metaUserIds, metaOrderIds],
+    enabled: metaUserIds.length > 0,
+    queryFn: async () => {
+      const profiles: Record<string, { name: string; phone: string }> = {};
+      if (metaUserIds.length) {
+        const { data } = await supabase
+          .from("profiles")
+          .select("user_id, full_name, phone")
+          .in("user_id", metaUserIds);
+        for (const p of data || []) {
+          profiles[p.user_id] = { name: p.full_name || "", phone: p.phone || "" };
+        }
+      }
+      const orders: Record<string, { number: number; status: string; driver_id: string | null }> = {};
+      if (metaOrderIds.length) {
+        const { data } = await supabase
+          .from("orders")
+          .select("id, order_number, status, driver_id")
+          .in("id", metaOrderIds);
+        for (const o of data || []) {
+          orders[o.id] = {
+            number: o.order_number,
+            status: o.status,
+            driver_id: (o as any).driver_id || null,
+          };
+        }
+      }
+      return { profiles, orders };
+    },
+  });
+
   return (
     <AdminLayout title="إدارة الشكاوى والاستفسارات">
       <div className="flex items-center gap-3 mb-4">
@@ -163,17 +199,33 @@ const AdminComplaintsPage = () => {
         <div className="space-y-3">
           {filtered?.map((c) => {
             const st = statusMap[c.status];
+            const profile = meta?.profiles[c.user_id];
+            const orderMeta = c.order_id ? meta?.orders[c.order_id] : null;
             return (
               <div key={c.id} className="bg-card rounded-xl border p-4 hover:shadow-sm transition-shadow cursor-pointer" onClick={() => openComplaint(c)}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
+                    <div className="flex items-center gap-2 mb-1 flex-wrap">
                       <MessageSquare className="h-4 w-4 text-muted-foreground shrink-0" />
                       <span className="text-xs text-muted-foreground">
-                        {c.type === "return" ? "طلب إرجاع" : c.type === "complaint" ? "شكوى" : "استفسار"} • {new Date(c.created_at).toLocaleDateString("ar-SA")}
+                        {c.type === "return" ? "طلب إرجاع" : c.type === "complaint" ? "شكوى" : "اقتراح/استفسار"} • {new Date(c.created_at).toLocaleString("ar-SA")}
                       </span>
+                      {profile?.name && (
+                        <Badge variant="outline" className="text-[10px]">{profile.name}</Badge>
+                      )}
+                      {orderMeta && (
+                        <Badge variant="secondary" className="text-[10px]">
+                          طلب #{orderMeta.number} · {orderMeta.status}
+                        </Badge>
+                      )}
+                      {!c.order_id && (
+                        <Badge variant="outline" className="text-[10px] text-muted-foreground">بدون طلب</Badge>
+                      )}
                     </div>
                     <p className="text-sm line-clamp-2">{c.message}</p>
+                    {profile?.phone && (
+                      <p className="text-[11px] text-muted-foreground mt-1" dir="ltr">{profile.phone}</p>
+                    )}
                   </div>
                   <Badge className={`${st.color} shrink-0`}>{st.label}</Badge>
                 </div>
@@ -206,8 +258,21 @@ const AdminComplaintsPage = () => {
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
-            <div className="bg-muted/30 rounded-lg p-3">
-              <p className="text-sm">{selected?.message}</p>
+            <div className="bg-muted/30 rounded-lg p-3 space-y-1">
+              {selected && meta?.profiles[selected.user_id] && (
+                <p className="text-xs text-muted-foreground">
+                  العميل: {meta.profiles[selected.user_id].name || "—"}
+                  {meta.profiles[selected.user_id].phone
+                    ? ` · ${meta.profiles[selected.user_id].phone}`
+                    : ""}
+                </p>
+              )}
+              {selected?.order_id && meta?.orders[selected.order_id] && (
+                <p className="text-xs text-muted-foreground">
+                  الطلب: #{meta.orders[selected.order_id].number} · {meta.orders[selected.order_id].status}
+                </p>
+              )}
+              <p className="text-sm pt-1">{selected?.message}</p>
               {(selected as any)?.image_urls?.length > 0 && (
                 <div className="flex gap-2 mt-2">
                   {(selected as any).image_urls.map((url: string, i: number) => (

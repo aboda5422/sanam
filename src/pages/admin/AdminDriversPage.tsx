@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { DriverLimitsPanel } from "@/components/admin/DriverLimitsCard";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
+import { writeBranchId } from "@/lib/branch-scope";
 import DriversMap from "@/components/admin/DriversMap";
 import { openDriverTransactionsPrint } from "@/lib/driver-transactions-print";
 import { DRIVER_TRANSACTIONS_HINT, DriverTransactionsTable } from "@/components/driver/DriverTransactionsTable";
@@ -212,7 +213,8 @@ const saveDriverWageRates = async (driverId: string, drafts: WageTierDraft[]) =>
 /* ─── Add Driver Dialog ─── */
 const AddDriverDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) => {
   const qc = useQueryClient();
-  const { scopedBranchIds, filterBranchId, branches, role, writeBranchId: targetBranchId } = useAdminAuth();
+  const { scopedBranchIds, filterBranchId, branches, role } = useAdminAuth();
+  const targetBranchId = writeBranchId(filterBranchId, scopedBranchIds);
   const isBranchManager = role === "store_admin";
   const lockedBranchId = isBranchManager
     ? (targetBranchId || (scopedBranchIds?.length === 1 ? scopedBranchIds[0] : null))

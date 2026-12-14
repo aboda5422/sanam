@@ -316,45 +316,35 @@ const AuthPage = () => {
         const { data: created, error: createError } = await supabase.functions.invoke("register-customer", {
           body: { email, password, full_name: fullName, phone },
         });
-        if (created?.success) {
-          const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
-          if (signInError) throw signInError;
-          supabase.functions
-            .invoke("send-transactional-email", {
-              body: {
-                templateName: "welcome",
-                recipientEmail: email,
-                idempotencyKey: `welcome-${created?.user_id ?? email}`,
-                templateData: { customerName: fullName },
-              },
-            })
-            .catch((err) => console.warn("Welcome email failed:", err));
-          toast({ title: "تم التسجيل بنجاح", description: "يمكنك البدء بالتسوق الآن" });
-          navigate(nextPath);
-        } else if (created?.error) {
-          throw new Error(created.error);
-        } else {
-          const { data: signUpData, error } = await supabase.auth.signUp({
-            email,
-            password,
-            options: {
-              data: { full_name: fullName, phone },
-              emailRedirectTo: window.location.origin,
-            },
-          });
-          if (error) throw error;
-          supabase.functions
-            .invoke("send-transactional-email", {
-              body: {
-                templateName: "welcome",
-                recipientEmail: email,
-                idempotencyKey: `welcome-${signUpData.user?.id ?? email}`,
-                templateData: { customerName: fullName },
-              },
-            })
-            .catch((err) => console.warn("Welcome email failed:", err));
-          toast({ title: "تم التسجيل بنجاح", description: "تم إرسال رابط التفعيل إلى بريدك الإلكتروني" });
+        // Prefer Edge Function result; never fall through to auth.signUp on duplicate email
+        // (Supabase signUp returns a fake "success" for existing emails without sending mail).
+        if (createError) {
+          const fnMsg =
+            (created && typeof created === "object" && "error" in created && (created as { error?: string }).error) ||
+            createError.message ||
+            "تعذر إنشاء الحساب";
+          throw new Error(fnMsg);
         }
+        if (created?.error) {
+          throw new Error(created.error);
+        }
+        if (!created?.success) {
+          throw new Error("تعذر إنشاء الحساب، حاول مرة أخرى");
+        }
+        const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
+        if (signInError) throw signInError;
+        supabase.functions
+          .invoke("send-transactional-email", {
+            body: {
+              templateName: "welcome",
+              recipientEmail: email,
+              idempotencyKey: `welcome-${created?.user_id ?? email}`,
+              templateData: { customerName: fullName },
+            },
+          })
+          .catch((err) => console.warn("Welcome email failed:", err));
+        toast({ title: "تم التسجيل بنجاح", description: "يمكنك البدء بالتسوق الآن" });
+        navigate(nextPath);
       }
     } catch (error: any) {
       toast({ title: "خطأ", description: translateError(error.message), variant: "destructive" });

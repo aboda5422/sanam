@@ -56,6 +56,7 @@ export const useProducts = (categoryId?: string, opts?: ListOpts) => {
         .eq("is_active", true)
         .eq("branch_id", branchId!)
         .eq("category_id", categoryId!)
+        .gt("stock_quantity", 0)
         .order("sort_order");
       if (limit != null) query = query.limit(limit);
       const { data, error } = await query;
@@ -86,6 +87,7 @@ export const useCategoryProductsInfinite = (
         .eq("is_active", true)
         .eq("branch_id", branchId!)
         .eq("category_id", categoryId!)
+        .gt("stock_quantity", 0)
         .order("sort_order")
         .range(from, to);
       if (error) throw error;
@@ -113,6 +115,7 @@ export const useFeaturedProducts = (limit: number = FEATURED_LIMIT) => {
         .eq("is_active", true)
         .eq("is_featured", true)
         .eq("branch_id", branchId!)
+        .gt("stock_quantity", 0)
         .order("sort_order")
         .limit(limit);
       if (error) throw error;
@@ -164,7 +167,9 @@ export const useAllProducts = () => {
       const { data, error } = await supabase
         .from("products")
         .select(PRODUCT_LIST_SELECT)
+        .eq("is_active", true)
         .eq("branch_id", branchId!)
+        .gt("stock_quantity", 0)
         .order("sort_order")
         .limit(500);
       if (error) throw error;

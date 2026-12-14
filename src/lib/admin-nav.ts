@@ -15,6 +15,7 @@ import {
   Timer,
   MonitorSmartphone,
   Star,
+  PackageCheck,
 } from "lucide-react";
 import type { AdminPanelRole } from "@/lib/staff-access";
 
@@ -47,6 +48,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { title: "إعدادات التوصيل", path: "/admin/delivery", group: "operations", icon: Timer, rlsRoles: ["store_admin"] },
   { title: "الشكاوى", path: "/admin/complaints", group: "operations", icon: MessageSquare, rlsRoles: ["support"] },
   { title: "تقييمات منخفضة", path: "/admin/ratings", group: "operations", icon: Star, rlsRoles: ["support", "accountant"] },
+  { title: "مجهزو الطلبات", path: "/admin/preparers", group: "operations", icon: PackageCheck, rlsRoles: ["store_admin"] },
   { title: "نظام الكاشير", path: "/admin/pos", group: "system", icon: MonitorSmartphone, rlsRoles: ["accountant"] },
   { title: "الحسابات والمبيعات", path: "/admin/sales", group: "system", icon: BarChart3, rlsRoles: ["accountant"] },
   { title: "التحصيل", path: "/admin/collections", group: "system", icon: Wallet, rlsRoles: ["accountant"] },

@@ -58,6 +58,7 @@ const AdminEmailLogsPage = lazy(() => import("./pages/admin/AdminEmailLogsPage")
 const AdminPosPage = lazy(() => import("./pages/admin/AdminPosPage"));
 const AdminCollectionsHubPage = lazy(() => import("./pages/admin/AdminCollectionsHubPage"));
 const AdminRatingsPage = lazy(() => import("./pages/admin/AdminRatingsPage"));
+const AdminPreparersPage = lazy(() => import("./pages/admin/AdminPreparersPage"));
 
 const DriverLoginPage = lazy(() => import("./pages/driver/DriverLoginPage"));
 const DriverDashboard = lazy(() => import("./pages/driver/DriverDashboard"));
@@ -155,6 +156,7 @@ const App = () => (
             <Route path="/admin/collections" element={<AdminCollectionsHubPage />} />
             <Route path="/admin/payments" element={<AdminPaymentsPage />} />
             <Route path="/admin/ratings" element={<AdminRatingsPage />} />
+            <Route path="/admin/preparers" element={<AdminPreparersPage />} />
             <Route path="/admin/email-logs" element={<AdminEmailLogsPage />} />
             <Route path="/admin/pos" element={<AdminPosPage />} />
             <Route path="/admin/tracking" element={<Navigate to="/admin/drivers" replace />} />

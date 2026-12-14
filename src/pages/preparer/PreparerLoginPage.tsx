@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { staffEmailFromUsername } from "@/lib/admin-username";
+import { staffLoginEmailCandidates } from "@/lib/admin-username";
 import { LoginBrandLogo } from "@/components/auth/LoginBrandLogo";
 import { DEFAULT_PREPARER_FEATURES, type PreparerFeatures } from "@/lib/preparer";
 
@@ -42,23 +42,31 @@ const PreparerLoginPage = () => {
     }
     setLoading(true);
     try {
-      if ("Notification" in window && Notification.permission !== "granted") {
-        const perm = await Notification.requestPermission();
-        if (perm !== "granted") {
-          throw new Error("يجب السماح بإشعارات النظام للعمل كمحضّر طلبات");
-        }
+      // Notifications are helpful but must not block login (user can enable later).
+      if ("Notification" in window && Notification.permission === "default") {
+        void Notification.requestPermission().catch(() => undefined);
       }
 
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: staffEmailFromUsername(email),
-        password,
-      });
-      if (error) throw error;
+      const candidates = staffLoginEmailCandidates(email);
+      let signedIn: Awaited<ReturnType<typeof supabase.auth.signInWithPassword>>["data"] | null = null;
+      let lastError: Error | null = null;
+      for (const candidate of candidates) {
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: candidate,
+          password,
+        });
+        if (!error && data.user) {
+          signedIn = data;
+          break;
+        }
+        lastError = error;
+      }
+      if (!signedIn?.user) throw lastError || new Error("فشل الدخول");
 
       const { data: roles } = await supabase
         .from("user_roles")
         .select("role")
-        .eq("user_id", data.user.id);
+        .eq("user_id", signedIn.user.id);
 
       const ok = roles?.some((r) =>
         ["order_preparer", "store_admin", "site_admin"].includes(r.role),
