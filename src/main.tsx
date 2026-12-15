@@ -5,7 +5,8 @@ import { Capacitor } from "@capacitor/core";
 import { scheduleGoogleAnalytics } from "@/lib/analytics";
 import { registerServiceWorker } from "@/lib/register-sw";
 
-// Defer GA until after first paint / idle — do not block storefront boot.
+// Defer GA + marketing pixels until after first paint / idle, and only for visitors
+// who granted marketing consent — do not block storefront boot.
 scheduleGoogleAnalytics();
 registerServiceWorker();
 

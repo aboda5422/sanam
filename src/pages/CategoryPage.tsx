@@ -1,12 +1,23 @@
-import { useEffect, useMemo, useRef, type RefObject } from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
+import { useParams, Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import ProductCard from "@/components/product/ProductCard";
 import SeoHead from "@/components/seo/SeoHead";
-import { useCategoryProductsInfinite } from "@/hooks/useProducts";
+import { useCategoryFacets, useCategoryProductsInfinite } from "@/hooks/useProducts";
+import CategoryFilters from "@/components/product/CategoryFilters";
+import { useQuantityOffers } from "@/hooks/useQuantityOffers";
+import { isOfferLive } from "@/lib/quantity-offers";
+import {
+  DEFAULT_FILTERS,
+  EMPTY_FACETS,
+  activeFilterCount,
+  applyFiltersToParams,
+  filtersFromSearchParams,
+  type CategoryFilters as CategoryFilterState,
+} from "@/lib/product-filters";
 import { useCategories, useCategorySections } from "@/hooks/useCategories";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -67,18 +78,48 @@ const CategoryPage = () => {
 
   const dbCategory = branchCategory || (publicCategory as typeof branchCategory) || undefined;
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const filters = useMemo(() => filtersFromSearchParams(searchParams), [searchParams]);
+  const { offers: quantityOffers, branchId: offersBranchId } = useQuantityOffers();
+
+  // A live quantity rule makes a product count as "on offer" too.
+  const offerContext = useMemo(() => {
+    const live = quantityOffers.filter((o) => isOfferLive(o));
+    const coversCategory = live.some(
+      (o) =>
+        o.scope_kind === "all" ||
+        (o.scope_kind === "category" && !!dbCategory?.id && o.category_id === dbCategory.id),
+    );
+    return {
+      coversCategory,
+      productIds: live
+        .filter((o) => o.scope_kind === "product" && o.product_id)
+        .map((o) => o.product_id as string),
+    };
+  }, [quantityOffers, dbCategory?.id, offersBranchId]);
+
+  const setFilters = useCallback(
+    (next: CategoryFilterState) => {
+      setSearchParams((current) => applyFiltersToParams(current, next), { replace: true });
+    },
+    [setSearchParams],
+  );
+
+  const { data: facets } = useCategoryFacets(dbCategory?.id, filters.inStockOnly);
+
   const {
     data: productPages,
     isLoading,
     isFetchingNextPage,
     hasNextPage,
     fetchNextPage,
-  } = useCategoryProductsInfinite(dbCategory?.id);
+  } = useCategoryProductsInfinite(dbCategory?.id, filters, offerContext);
 
   const products = useMemo(
     () => productPages?.pages.flatMap((p) => p.rows) ?? [],
     [productPages],
   );
+  const totalProducts = productPages?.pages[0]?.total ?? products.length;
 
   const loadMoreRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -94,7 +135,7 @@ const CategoryPage = () => {
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, dbCategory?.id]);
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, dbCategory?.id, filters]);
 
   const categoryName = staticCat
     ? lang === "ar"
@@ -337,6 +378,17 @@ const CategoryPage = () => {
         )}
 
         <div className="container pb-8">
+          {dbCategory?.id && (
+            <div className="pb-3">
+              <CategoryFilters
+                filters={filters}
+                facets={facets ?? EMPTY_FACETS}
+                onChange={setFilters}
+                resultCount={totalProducts}
+                lang={lang === "ar" ? "ar" : "en"}
+              />
+            </div>
+          )}
           {isLoading ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-7 gap-2">
               {Array.from({ length: 14 }).map((_, i) => (
@@ -369,10 +421,17 @@ const CategoryPage = () => {
               </div>
             </>
           ) : (
-            <div className="text-center py-12">
+            <div className="text-center py-12 space-y-3">
               <p className="text-muted-foreground text-sm">
-                {t("لا توجد منتجات في هذا القسم حالياً", "No products in this category yet")}
+                {activeFilterCount(filters) > 0
+                  ? t("لا توجد منتجات مطابقة للتصفية", "No products match these filters")
+                  : t("لا توجد منتجات في هذا القسم حالياً", "No products in this category yet")}
               </p>
+              {activeFilterCount(filters) > 0 && (
+                <Button variant="outline" size="sm" onClick={() => setFilters(DEFAULT_FILTERS)}>
+                  {t("مسح التصفية", "Clear filters")}
+                </Button>
+              )}
             </div>
           )}
         </div>

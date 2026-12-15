@@ -101,7 +101,30 @@ serve(async (req) => {
     }
 
     const order = Array.isArray(ret.orders) ? ret.orders[0] : ret.orders;
-    const refundAmount = Number(ret.refund_amount);
+    let refundAmount = Number(ret.refund_amount);
+
+    // Store credit leg first: the whole refund when the customer asked for wallet credit,
+    // otherwise just the part of the order that was funded by wallet credit.
+    const { data: settle, error: settleErr } = await supabase.rpc("store_credit_settle_return", {
+      p_return_id: return_id,
+    });
+    if (settleErr) {
+      console.error("store_credit_settle_return failed", settleErr);
+    } else if (settle?.done) {
+      return new Response(
+        JSON.stringify({
+          success: true,
+          refund_amount: refundAmount,
+          store_credit: Number(settle.credited || 0),
+          mode: "store_credit",
+          message: "تم إضافة مبلغ الإرجاع إلى محفظة رصيد العميل.",
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    } else if (settle && Number(settle.remaining) > 0) {
+      // Only the cash/card leg is left for the gateway.
+      refundAmount = Number(settle.remaining);
+    }
 
     // Cash / cash_adjust: no Moyasar — mark settled for accounting follow-up
     if (ret.refund_mode === "cash_adjust" || order?.payment_method === "cash") {

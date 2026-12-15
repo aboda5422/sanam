@@ -230,6 +230,9 @@ const AdminProductsPage = () => {
   const [offerDiscount, setOfferDiscount] = useState("10");
   const [offerChannel, setOfferChannel] = useState<OfferChannel>("both");
   const [offerUnitTarget, setOfferUnitTarget] = useState<OfferUnitTarget>("primary");
+  // Offer schedule (datetime-local strings, empty = immediate / no end)
+  const [offerStartsAt, setOfferStartsAt] = useState("");
+  const [offerEndsAt, setOfferEndsAt] = useState("");
   const [offerHasDual, setOfferHasDual] = useState(false);
   const [offerMode, setOfferMode] = useState<"selected" | "category">("selected");
   const [offerCategoryId, setOfferCategoryId] = useState("");
@@ -433,7 +436,7 @@ const AdminProductsPage = () => {
 
   const writeBranchOffer = async (row: { id: string; catalog_id?: string; branch_id?: string }, patch: Record<string, unknown>) => {
     const overlay: Record<string, unknown> = {};
-    for (const key of ["price", "original_price", "alt_price", "alt_original_price", "offer_channel", "offer_unit"]) {
+    for (const key of ["price", "original_price", "alt_price", "alt_original_price", "offer_channel", "offer_unit", "offer_starts_at", "offer_ends_at", "offer_enabled"]) {
       if (key in patch) overlay[key] = patch[key];
     }
     if (row.catalog_id && row.branch_id && Object.keys(overlay).length > 0) {
@@ -963,21 +966,38 @@ const AdminProductsPage = () => {
       catId,
       channel,
       unitTarget,
+      startsAt,
+      endsAt,
     }: {
       discountPercent: number;
       mode: "selected" | "category";
       catId?: string;
       channel: OfferChannel;
       unitTarget: OfferUnitTarget;
+      startsAt?: string;
+      endsAt?: string;
     }) => {
+      const startIso = startsAt ? new Date(startsAt).toISOString() : null;
+      const endIso = endsAt ? new Date(endsAt).toISOString() : null;
+      if (startIso && endIso && new Date(endIso) <= new Date(startIso)) {
+        throw new Error("تاريخ نهاية العرض يجب أن يكون بعد بدايته");
+      }
+      if (endIso && new Date(endIso) <= new Date()) {
+        throw new Error("تاريخ نهاية العرض يجب أن يكون في المستقبل");
+      }
       const PAGE = 500;
       let updated = 0;
 
       const applyToRows = async (rows: any[]) => {
         for (const p of rows) {
-          const patch = Object.fromEntries(
-            Object.entries(applyUnitDiscount(p, discountPercent, channel, unitTarget)).filter(([, v]) => v !== undefined),
-          );
+          const patch = {
+            ...Object.fromEntries(
+              Object.entries(applyUnitDiscount(p, discountPercent, channel, unitTarget)).filter(([, v]) => v !== undefined),
+            ),
+            offer_starts_at: startIso,
+            offer_ends_at: endIso,
+            offer_enabled: true,
+          };
           await writeBranchOffer(p, patch);
           updated++;
         }
@@ -1036,6 +1056,8 @@ const AdminProductsPage = () => {
       setOfferDialogOpen(false);
       setOfferChannel("both");
       setOfferUnitTarget("primary");
+      setOfferStartsAt("");
+      setOfferEndsAt("");
     },
     onError: (e: any) => toast.error(e?.message || "حدث خطأ"),
   });
@@ -1056,7 +1078,12 @@ const AdminProductsPage = () => {
         const { data, error } = await fq;
         if (error) throw error;
         for (const product of data || []) {
-          const patch = clearUnitOffer(product as any);
+          const patch = {
+            ...clearUnitOffer(product as any),
+            offer_starts_at: null,
+            offer_ends_at: null,
+            offer_enabled: true,
+          };
           const hasPrimary = patch.price != null;
           const hasAlt = patch.alt_price != null;
           if (!hasPrimary && !hasAlt && !product.original_price && !product.alt_original_price) continue;
@@ -2593,6 +2620,20 @@ const AdminProductsPage = () => {
               </div>
             </div>
 
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>بداية العرض (اختياري)</Label>
+                <Input type="datetime-local" value={offerStartsAt} onChange={(e) => setOfferStartsAt(e.target.value)} />
+              </div>
+              <div>
+                <Label>نهاية العرض (اختياري)</Label>
+                <Input type="datetime-local" value={offerEndsAt} onChange={(e) => setOfferEndsAt(e.target.value)} />
+              </div>
+              <p className="col-span-2 text-[11px] text-muted-foreground">
+                قبل البداية يُباع المنتج بسعره الأصلي، وعند النهاية يعود السعر الأصلي تلقائياً (كل 5 دقائق).
+              </p>
+            </div>
+
             <p className="text-xs text-muted-foreground">
               {offerMode === "selected" 
                 ? `سيتم تطبيق الخصم على ${selectedIds.size} منتج محدد`
@@ -2605,7 +2646,7 @@ const AdminProductsPage = () => {
           <DialogFooter>
             <Button variant="outline" onClick={() => setOfferDialogOpen(false)}>إلغاء</Button>
             <Button 
-              onClick={() => bulkOfferMutation.mutate({ discountPercent: Number(offerDiscount), mode: offerMode, catId: offerCategoryId, channel: offerChannel, unitTarget: offerUnitTarget })} 
+              onClick={() => bulkOfferMutation.mutate({ discountPercent: Number(offerDiscount), mode: offerMode, catId: offerCategoryId, channel: offerChannel, unitTarget: offerUnitTarget, startsAt: offerStartsAt, endsAt: offerEndsAt })} 
               disabled={bulkOfferMutation.isPending || (offerMode === "selected" && selectedIds.size === 0) || (offerMode === "category" && !offerCategoryId)}
             >
               {bulkOfferMutation.isPending && <Loader2 className="ml-1 h-4 w-4 animate-spin" />}تطبيق العرض

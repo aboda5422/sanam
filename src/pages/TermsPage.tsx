@@ -1,7 +1,9 @@
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { BRAND } from "@/lib/brand";
 import { FileText } from "lucide-react";
+import { Link } from "react-router-dom";
 
 const TermsPage = () => {
   const { t } = useLanguage();
@@ -27,10 +29,26 @@ const TermsPage = () => {
           <section>
             <h2 className="text-lg font-semibold mb-2">{t("بيانات الشركة", "Company Information")}</h2>
             <ul className="list-disc pr-6 space-y-1">
-              <li>{t("الاسم التجاري: سنام سوبر ماركت", "Trade name: Sanam Supermarket")}</li>
-              <li>{t("المقر: مكة المكرمة والرياض", "Location: Makkah & Riyadh")}</li>
-              <li>{t("للتواصل: واتساب 0502291213", "Contact: WhatsApp 0502291213")}</li>
+              <li>{t(`الاسم التجاري: ${BRAND.fullNameAr}`, `Trade name: ${BRAND.fullNameEn}`)}</li>
+              <li>{t(`الكيان القانوني: ${BRAND.legalNameAr}`, `Legal entity: ${BRAND.legalNameEn}`)}</li>
+              <li>{t(`السجل التجاري: ${BRAND.crNumber}`, `Commercial registration: ${BRAND.crNumber}`)}</li>
+              <li>{t(`المقر: ${BRAND.locationsAr}`, `Location: ${BRAND.locationsEn}`)}</li>
+              <li>{t(`للتواصل: واتساب ${BRAND.phoneDisplay}`, `Contact: WhatsApp ${BRAND.phoneDisplay}`)}</li>
             </ul>
+          </section>
+
+          <section>
+            <h2 className="text-lg font-semibold mb-2">{t("الخصوصية", "Privacy")}</h2>
+            <p>
+              {t(
+                "استخدام الخدمة يخضع أيضاً لسياسة الخصوصية وفق نظام حماية البيانات الشخصية. راجع ",
+                "Use of the service is also subject to the privacy policy under the Personal Data Protection Law. See the ",
+              )}
+              <Link to="/privacy" className="text-primary hover:underline">
+                {t("سياسة الخصوصية", "privacy policy")}
+              </Link>
+              {t(".", ".")}
+            </p>
           </section>
 
           <section>
@@ -81,7 +99,7 @@ const TermsPage = () => {
 
           <section className="border-t pt-4">
             <p className="text-muted-foreground text-xs">
-              {t("آخر تحديث: أغسطس 2026", "Last updated: August 2026")} • {t("سنام سوبر ماركت | Sanam Supermarket", "Sanam Supermarket")}
+              {t("آخر تحديث: 15 ديسمبر 2026", "Last updated: 15 December 2026")} • {t("سنام سوبر ماركت | Sanam Supermarket", "Sanam Supermarket")}
             </p>
           </section>
         </div>

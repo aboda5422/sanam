@@ -1,5 +1,6 @@
 import { CATALOG_BRANCH_PRODUCT_SELECT, CATALOG_BRANCH_VIEW } from "@/lib/catalog";
 import { toLegacyProduct, type Product } from "@/types/product";
+import { normalizeStorefrontProduct } from "@/lib/offer-schedule";
 import { supabase } from "@/integrations/supabase/client";
 import type { Product as LegacyProduct } from "@/data/store-data";
 
@@ -96,7 +97,9 @@ export async function remapCartItemsToBranch(
       continue;
     }
 
-    const newPrice = roundMoney(Number(match.price) || 0);
+    // Offer schedule / channel: charge list price when the discount is not live right now.
+    const live = normalizeStorefrontProduct(match);
+    const newPrice = roundMoney(Number(live.price) || 0);
     const oldPrice = roundMoney(Number(line.product.price) || 0);
     if (Math.abs(newPrice - oldPrice) > PRICE_EPS) {
       notices.priceChanged.push({
@@ -108,7 +111,7 @@ export async function remapCartItemsToBranch(
     }
 
     next.push({
-      product: toLegacyProduct(match) as LegacyProduct,
+      product: toLegacyProduct(live) as LegacyProduct,
       quantity: qty,
     });
   }

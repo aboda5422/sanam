@@ -16,6 +16,9 @@ import {
   MonitorSmartphone,
   Star,
   PackageCheck,
+  Ticket,
+  Gift,
+  WalletCards,
 } from "lucide-react";
 import type { AdminPanelRole } from "@/lib/staff-access";
 
@@ -54,6 +57,10 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { title: "التحصيل", path: "/admin/collections", group: "system", icon: Wallet, rlsRoles: ["accountant"] },
   { title: "سجل المدفوعات", path: "/admin/payments", group: "system", icon: Wallet, rlsRoles: ["accountant"] },
   { title: "الشعارات والإعلانات", path: "/admin/announcements", group: "system", icon: Megaphone, rlsRoles: ["store_admin"] },
+  { title: "القسائم والكوبونات", path: "/admin/coupons", group: "system", icon: Ticket, rlsRoles: ["accountant", "store_admin"] },
+  { title: "الولاء", path: "/admin/loyalty", group: "system", icon: Gift, rlsRoles: ["accountant", "store_admin"] },
+  { title: "محفظة العملاء", path: "/admin/store-credit", group: "system", icon: WalletCards, rlsRoles: ["accountant", "store_admin"] },
+  { title: "عروض الكمية", path: "/admin/quantity-offers", group: "system", icon: Gift, rlsRoles: ["store_admin"] },
   { title: "الإعدادات", path: "/admin/settings", group: "system", icon: Settings, rlsRoles: ["store_admin"] },
 ];
 

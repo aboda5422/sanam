@@ -20,6 +20,7 @@ export type ReceiptData = {
   subtotal: number;
   taxTotal: number;
   discountTotal: number;
+  quantityOfferDiscount?: number;
   total: number;
   payments: { method: string; amount: number }[];
   change?: number;
@@ -32,6 +33,7 @@ const methodAr: Record<string, string> = {
   cash: "نقداً",
   card: "بطاقة / شبكة",
   transfer: "تحويل",
+  store_credit: "رصيد المحفظة",
   other: "أخرى",
 };
 
@@ -54,7 +56,10 @@ export function buildReceiptText(r: ReceiptData): string {
   }
   rows.push(line());
   rows.push(kv("المجموع قبل الضريبة", fmt(r.subtotal), w));
-  if (r.discountTotal > 0) rows.push(kv("الخصم", fmt(r.discountTotal), w));
+  if (r.quantityOfferDiscount && r.quantityOfferDiscount > 0) {
+    rows.push(kv("عروض الكمية", fmt(r.quantityOfferDiscount), w));
+  }
+  if (r.discountTotal > 0) rows.push(kv("إجمالي الخصم", fmt(r.discountTotal), w));
   rows.push(kv(`الضريبة (${r.taxRate ?? 15}%)`, fmt(r.taxTotal), w));
   rows.push(kv("الإجمالي", fmt(r.total), w));
   rows.push(line());

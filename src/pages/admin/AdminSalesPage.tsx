@@ -127,11 +127,11 @@ const AdminSalesPage = () => {
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ["admin-sales-orders", scopedBranchIds],
     queryFn: async () => {
-      // Do not select coupon_* here: those columns are not on the linked remote yet
+      // coupon_* columns are live after retail coupons migration
       // and a missing column makes PostgREST fail the whole query → all KPIs read as 0.
       let q = supabase
         .from("orders")
-        .select("id, order_number, total, subtotal, delivery_fee, status, payment_method, payment_status, created_at, collected_amount, cash_settled_at, customer_name, customer_phone, driver_id, drivers(full_name)")
+        .select("id, order_number, total, subtotal, delivery_fee, status, payment_method, payment_status, created_at, collected_amount, cash_settled_at, customer_name, customer_phone, driver_id, coupon_code, coupon_discount_amount, coupon_delivery_waived, drivers(full_name)")
         .order("created_at", { ascending: false });
       q = applyBranchFilter(q, scopedBranchIds);
       const [{ data: rows, error: ordersError }, payoutsRes] = await Promise.all([

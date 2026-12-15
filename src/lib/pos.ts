@@ -413,6 +413,7 @@ export function generateSanamApiKey(): { full: string; prefix: string } {
 
 export type PosCartLine = {
   product_id: string;
+  category_id?: string | null;
   sell_unit?: "primary" | "alt";
   unit_label?: string;
   unit?: string | null;

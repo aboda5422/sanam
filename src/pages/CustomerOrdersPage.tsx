@@ -9,6 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
 import { useCustomerOrderAlerts } from "@/hooks/useCustomerOrderAlerts";
+import ReorderButton from "@/components/orders/ReorderButton";
 
 const statusMap: Record<string, { label: string; labelEn: string; color: string }> = {
   pending: { label: "قيد الانتظار", labelEn: "Pending", color: "bg-yellow-100 text-yellow-800" },
@@ -250,13 +251,16 @@ const CustomerOrdersPage = () => {
                               {lang === "ar" ? status.label : status.labelEn}
                             </Badge>
                           </div>
-                          <div className="flex items-center justify-between pt-2 border-t">
+                          <div className="flex items-center justify-between pt-2 border-t gap-2">
                             <span className="text-sm text-muted-foreground">
                               {t("عرض التفاصيل", "View Details")}
                             </span>
-                            <span className="font-bold text-primary">
-                              {order.total} {t("ر.س", "SAR")}
-                            </span>
+                            <div className="flex items-center gap-2">
+                              {order.status === "delivered" && <ReorderButton orderId={order.id} />}
+                              <span className="font-bold text-primary">
+                                {order.total} {t("ر.س", "SAR")}
+                              </span>
+                            </div>
                           </div>
                         </CardContent>
                       </Card>

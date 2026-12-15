@@ -6,6 +6,7 @@ import {
   Check,
   Loader2,
   MessageCircle,
+  PackageX,
   ScanBarcode,
   Send,
 } from "lucide-react";
@@ -16,6 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { prepProgress } from "@/lib/preparer";
+import { activeLines, isAwaitingCustomer, isLineDropped, substitutionLabel } from "@/lib/substitutions";
 import type { PreparerSession } from "@/hooks/usePreparerAuth";
 import { Capacitor } from "@capacitor/core";
 
@@ -111,6 +113,25 @@ const PreparerOrderDetailPage = () => {
       if (res?.all_done) navigate("/preparer");
     } catch (e: any) {
       toast.error(e.message || "تعذر التحديث");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const reportUnavailable = async (item: any) => {
+    const note = window.prompt(`سبب عدم توفر «${item.product_name}» (اختياري)`, "") ?? undefined;
+    setBusy(true);
+    try {
+      await ensureClaimed();
+      const { error } = await supabase.rpc("preparer_report_unavailable" as any, {
+        p_order_item_id: item.id,
+        p_note: note?.trim() || null,
+      });
+      if (error) throw error;
+      toast.success("تم إبلاغ العميل لاختيار بديل أو حذف الصنف");
+      await load();
+    } catch (e: any) {
+      toast.error(e.message || "تعذر الإبلاغ");
     } finally {
       setBusy(false);
     }
@@ -219,7 +240,8 @@ const PreparerOrderDetailPage = () => {
     return <p className="text-center text-muted-foreground">الطلب غير موجود</p>;
   }
 
-  const progress = prepProgress(items);
+  // Cancelled lines are off the order, so they must not drag the progress bar down.
+  const progress = prepProgress(activeLines(items));
 
   return (
     <div className="space-y-4 max-w-lg mx-auto">
@@ -291,7 +313,9 @@ const PreparerOrderDetailPage = () => {
 
       <div className="space-y-2">
         {items.map((item) => {
-          const done = (item.prepared_qty || 0) >= item.quantity;
+          const dropped = isLineDropped(item.substitution_status);
+          const awaitingCustomer = isAwaitingCustomer(item.substitution_status);
+          const done = !dropped && (item.prepared_qty || 0) >= item.quantity;
           const lockedByOther =
             order.status === "preparing" &&
             order.preparer_id &&
@@ -299,10 +323,12 @@ const PreparerOrderDetailPage = () => {
           const canMatch =
             !busy &&
             !done &&
+            !dropped &&
+            !awaitingCustomer &&
             !lockedByOther &&
             (order.status === "pending" || order.status === "preparing");
           return (
-            <Card key={item.id} className={done ? "opacity-70" : ""}>
+            <Card key={item.id} className={done || dropped ? "opacity-70" : ""}>
               <CardContent className="p-3 flex gap-3 items-center">
                 {item.product_image ? (
                   <img src={item.product_image} alt="" className="w-14 h-14 rounded-lg object-cover shrink-0" />
@@ -317,25 +343,49 @@ const PreparerOrderDetailPage = () => {
                     {item.prepared_qty || 0}/{item.quantity}
                     {item.barcode ? ` · ${item.barcode}` : " · بدون باركود"}
                   </p>
+                  {item.substitution_status && item.substitution_status !== "none" ? (
+                    <p className="text-[11px] font-semibold text-amber-600 mt-0.5">
+                      {substitutionLabel(item.substitution_status)}
+                      {item.original_product_name ? ` · بدلاً من ${item.original_product_name}` : ""}
+                    </p>
+                  ) : null}
                 </button>
-                {done ? (
+                {dropped ? (
+                  <Button size="sm" variant="ghost" disabled className="shrink-0">
+                    ملغي
+                  </Button>
+                ) : done ? (
                   <Button size="sm" variant="secondary" disabled className="shrink-0 gap-1">
                     <Check className="h-4 w-4" /> تم
                   </Button>
                 ) : (
-                  <Button
-                    size="sm"
-                    className="shrink-0"
-                    disabled={!canMatch}
-                    title={
-                      lockedByOther
-                        ? "الطلب مع محضّر آخر"
-                        : "مطابقة يدوية — يستلم الطلب تلقائياً إن لزم"
-                    }
-                    onClick={() => markItem(item.id)}
-                  >
-                    {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "مطابقة"}
-                  </Button>
+                  <div className="flex flex-col gap-1 shrink-0">
+                    <Button
+                      size="sm"
+                      disabled={!canMatch}
+                      title={
+                        lockedByOther
+                          ? "الطلب مع محضّر آخر"
+                          : awaitingCustomer
+                            ? "بانتظار اختيار العميل"
+                            : "مطابقة يدوية — يستلم الطلب تلقائياً إن لزم"
+                      }
+                      onClick={() => markItem(item.id)}
+                    >
+                      {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "مطابقة"}
+                    </Button>
+                    {!awaitingCustomer && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="text-destructive"
+                        disabled={busy || lockedByOther}
+                        onClick={() => reportUnavailable(item)}
+                      >
+                        <PackageX className="h-4 w-4 ml-1" /> غير متوفر
+                      </Button>
+                    )}
+                  </div>
                 )}
               </CardContent>
             </Card>

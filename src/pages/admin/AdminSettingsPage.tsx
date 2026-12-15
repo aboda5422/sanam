@@ -9,11 +9,12 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Store, Bell, Shield, Save, Loader2, Users, ScrollText, MonitorSmartphone, Link2, CreditCard, PackageCheck, Mail, LayoutTemplate } from "lucide-react";
+import { Store, Bell, Shield, Save, Loader2, Users, ScrollText, MonitorSmartphone, Link2, CreditCard, PackageCheck, Mail, LayoutTemplate, Megaphone } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import AdminUsersSection from "@/components/admin/AdminUsersSection";
 import AdminActivityLogSection from "@/components/admin/AdminActivityLogSection";
+import MarketingMeasurementSection from "@/components/admin/MarketingMeasurementSection";
 import { PosFeaturesSection, PosIntegrationsSection, PreparerFeaturesSection } from "@/components/admin/PosSettingsSections";
 import { DEFAULT_NOTIFICATION_PREFS } from "@/hooks/useAdminNotifications";
 import { playNotificationSound, unlockNotificationAudio } from "@/lib/notification-sound";
@@ -322,6 +323,7 @@ const AdminSettingsPage = () => {
     { key: "activity", icon: ScrollText, title: "سجل العمليات", desc: "متابعة إجراءات المدراء والمستخدمين — يُحذف بعد 48 ساعة", component: AdminActivityLogSection },
     { key: "notifications", icon: Bell, title: "الإشعارات", desc: "إعدادات التنبيهات والإشعارات الفورية", component: NotificationsSection },
     { key: "security", icon: Shield, title: "الأمان", desc: "تأكيد البريد، محاولات الدخول، مدة الجلسة، والشراء بدون حساب", component: SecuritySection },
+    { key: "marketing", icon: Megaphone, title: "أكواد التتبع والتسويق", desc: "Meta و TikTok و Snapchat و Google Analytics وتذكير السلات المتروكة — بموافقة العميل فقط", component: MarketingMeasurementSection },
   ];
 
   const linkCards = [

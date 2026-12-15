@@ -5,6 +5,7 @@ import { getSessionId } from "@/hooks/usePageTracking";
 import { useBranch } from "@/contexts/BranchContext";
 import { remapCartItemsToBranch, refreshCartPricesForBranch, summarizeCartRemapNotices } from "@/lib/remap-cart";
 import { STORAGE_KEYS } from "@/lib/brand";
+import { trackCommerceEvent } from "@/lib/analytics";
 import { toast } from "sonner";
 
 function clampQtyToStock(product: Product, quantity: number): number {
@@ -199,6 +200,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [selectedBranch?.id]);
 
   const addItem = useCallback((product: Product, quantity = 1) => {
+    trackCommerceEvent("add_to_cart", {
+      value: product.price * Math.max(1, quantity),
+      contentIds: [product.id],
+      contentName: product.name,
+      quantity: Math.max(1, quantity),
+    });
     setItems((prev) => {
       const existing = prev.find((i) => i.product.id === product.id);
       if (existing) {

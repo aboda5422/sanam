@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { convertGuestAccount, isAnonymousUser } from "@/lib/guest";
+import { trackCommerceEvent } from "@/lib/analytics";
 import { translateError } from "@/lib/error-messages";
 import { useToast } from "@/hooks/use-toast";
 import { useCart } from "@/contexts/CartContext";
@@ -72,6 +73,10 @@ const PaymentResultPage = () => {
         if (ok) {
           clearCart();
           markConverted();
+          trackCommerceEvent("purchase", {
+            value: Number(data?.amount) || undefined,
+            orderId: oid || undefined,
+          });
           if (guest) setAskGuestRegister(true);
         } else if (oid) {
           // Failed/cancelled gateway payment: cancel unpaid pending order + restore stock via RPC

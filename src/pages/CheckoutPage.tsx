@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { MapPin, Clock, CalendarClock, CheckCircle, CreditCard, Banknote, Loader2, Pencil, Lock, AlertTriangle, ArrowRight, ShoppingCart } from "lucide-react";
+import { MapPin, Clock, CalendarClock, CheckCircle, CreditCard, Banknote, Loader2, Pencil, Lock, AlertTriangle, ArrowRight, ShoppingCart, Gift, Wallet } from "lucide-react";
 import Header from "@/components/layout/Header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,6 +48,31 @@ import { applyCustomerDiscount } from "@/lib/customer-discount";
 import { splitInclusiveVat } from "@/lib/vat";
 import { convertGuestAccount, isAnonymousUser, startGuestSession } from "@/lib/guest";
 import { translateError } from "@/lib/error-messages";
+import { trackCommerceEvent } from "@/lib/analytics";
+import { useQuantityOffers } from "@/hooks/useQuantityOffers";
+import { computeCartOffers } from "@/lib/quantity-offers";
+import { PRODUCT_LIST_SELECT } from "@/hooks/useProducts";
+import { toLegacyProduct, type Product } from "@/types/product";
+import OutOfStockDialog, { type UnavailableLine } from "@/components/cart/OutOfStockDialog";
+import {
+  applyCouponToTotals,
+  formatCouponBenefit,
+  type Coupon,
+} from "@/lib/coupons";
+import {
+  DEFAULT_LOYALTY_SETTINGS,
+  formatPoints,
+  parseLoyaltySettings,
+  pointsToSar,
+  sarToPointsFloor,
+  type LoyaltySettings,
+} from "@/lib/loyalty";
+import {
+  formatSar,
+  maxCreditForOrder,
+  parseStoreCreditSummary,
+  type StoreCreditSummary,
+} from "@/lib/store-credit";
 
 type StoredCheckoutAddress = {
   userId: string;
@@ -103,8 +128,12 @@ function isValidSaudiMobile(input: string): boolean {
 }
 
 const CheckoutPage = () => {
-  const { items, totalPrice, clearCart, markCheckoutReached, markConverted } = useCart();
+  const { items, totalPrice, clearCart, markCheckoutReached, markConverted, addItem, removeItem } =
+    useCart();
   const { selectedBranch, ratesByBranch, openPicker } = useBranch();
+  const { offers: quantityOffers, branchId: quantityOffersBranchId } = useQuantityOffers();
+  const [outOfStockOpen, setOutOfStockOpen] = useState(false);
+  const [unavailableLines, setUnavailableLines] = useState<UnavailableLine[]>([]);
   const navigate = useNavigate();
   const { toast } = useToast();
   const { verify: verifyRecaptcha } = useRecaptcha();
@@ -147,6 +176,10 @@ const CheckoutPage = () => {
   const [user, setUser] = useState<any>(null);
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "online">("online");
   const [processing, setProcessing] = useState(false);
+  const [promoCode, setPromoCode] = useState("");
+  const [applyingCode, setApplyingCode] = useState(false);
+  const [userCouponId, setUserCouponId] = useState<string | null>(null);
+  const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
   const [askDefaultPhone, setAskDefaultPhone] = useState(false);
   const [isGuest, setIsGuest] = useState(false);
   const [askGuestRegister, setAskGuestRegister] = useState(false);
@@ -158,8 +191,57 @@ const CheckoutPage = () => {
   const [startingGuest, setStartingGuest] = useState(false);
   const [deliveryFee, setDeliveryFee] = useState<number>(10);
   const [customerDiscountPercent, setCustomerDiscountPercent] = useState(0);
+  const [loyaltySettings, setLoyaltySettings] = useState<LoyaltySettings>(DEFAULT_LOYALTY_SETTINGS);
+  const [loyaltyBalance, setLoyaltyBalance] = useState(0);
+  const [loyaltyPointsInput, setLoyaltyPointsInput] = useState("");
+  const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState(0);
+  const [storeCredit, setStoreCredit] = useState<StoreCreditSummary | null>(null);
+  const [storeCreditInput, setStoreCreditInput] = useState("");
+  const [storeCreditToApply, setStoreCreditToApply] = useState(0);
 
   const ONLINE_PAYMENT_ENABLED = true;
+
+  // Loyalty balance + settings (guests never earn/redeem).
+  useEffect(() => {
+    let cancelled = false;
+    if (!user?.id || isGuest) {
+      setLoyaltyBalance(0);
+      setLoyaltyPointsToRedeem(0);
+      setLoyaltyPointsInput("");
+      return;
+    }
+    void (async () => {
+      const [{ data: acc }, { data: settingRow }] = await Promise.all([
+        (supabase as any).from("loyalty_accounts").select("points_balance").eq("user_id", user.id).maybeSingle(),
+        supabase.from("store_settings").select("value").eq("key", "loyalty").maybeSingle(),
+      ]);
+      if (cancelled) return;
+      setLoyaltySettings(parseLoyaltySettings(settingRow?.value));
+      setLoyaltyBalance(Number(acc?.points_balance ?? 0) || 0);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, isGuest]);
+
+  // Store credit wallet (refund credit the customer may spend on this order).
+  useEffect(() => {
+    let cancelled = false;
+    if (!user?.id || isGuest) {
+      setStoreCredit(null);
+      setStoreCreditToApply(0);
+      setStoreCreditInput("");
+      return;
+    }
+    void (async () => {
+      const { data } = await (supabase as any).rpc("store_credit_get_summary", { p_user_id: null });
+      if (cancelled) return;
+      setStoreCredit(parseStoreCreditSummary(data));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, isGuest]);
 
   useEffect(() => {
     if (!cartSectionRules.allowCash && paymentMethod === "cash") {
@@ -189,6 +271,10 @@ const CheckoutPage = () => {
 
   useEffect(() => {
     markCheckoutReached();
+    trackCommerceEvent("begin_checkout", {
+      value: totalPrice,
+      contentIds: items.map((i) => i.product.id),
+    });
     const init = async () => {
       const { data: { session } } = await supabase.auth.getSession();
       if (session) {
@@ -377,13 +463,139 @@ const CheckoutPage = () => {
 
   const freeDeliveryFrom = selectedBranch?.free_delivery_threshold ?? 100;
   const minOrder = selectedBranch?.min_order ?? 20;
-  const delivery = totalPrice >= freeDeliveryFrom ? 0 : deliveryFee;
+  // Quantity offers ("اشترِ 2 واحصل على 1") — preview only; create_order_with_stock recomputes it.
+  const cartOffers = computeCartOffers(
+    items.map(({ product, quantity }) => ({
+      productId: product.id,
+      categoryId: product.categoryId,
+      quantity,
+      unitPrice: product.price,
+    })),
+    quantityOffers,
+    quantityOffersBranchId,
+  );
+  const offerDiscount = cartOffers.discount;
+  const baseDelivery = totalPrice - offerDiscount >= freeDeliveryFrom ? 0 : deliveryFee;
   const { percent: discountPercent, amount: discountAmount } = applyCustomerDiscount(
     totalPrice,
     customerDiscountPercent,
   );
-  const total = totalPrice - discountAmount + delivery;
+  const couponPreview = appliedCoupon
+    ? applyCouponToTotals(appliedCoupon, {
+        subtotal: totalPrice,
+        accountDiscount: discountAmount + offerDiscount,
+        baseDelivery,
+        lang: "ar",
+      })
+    : null;
+  const couponOk = couponPreview && !("error" in couponPreview) ? couponPreview : null;
+  const delivery = couponOk ? couponOk.effectiveDelivery : baseDelivery;
+  const couponProductDiscount = couponOk?.productDiscount || 0;
+  const couponDeliveryWaived = couponOk?.deliveryWaived || 0;
+  // Stack order (matches server): subtotal - accountDiscount - quantity offers - coupon
+  //                               + delivery - loyalty - store credit.
+  const preLoyaltyTotal = Math.max(
+    0,
+    totalPrice - discountAmount - offerDiscount - couponProductDiscount + delivery,
+  );
+  const loyaltyEligible =
+    !!user &&
+    !isGuest &&
+    loyaltySettings.is_enabled &&
+    loyaltyBalance >= loyaltySettings.min_redeem_points;
+  const merchandiseCap = Math.max(0, preLoyaltyTotal - delivery);
+  const maxRedeemPoints = Math.min(loyaltyBalance, sarToPointsFloor(merchandiseCap, loyaltySettings));
+  const loyaltyDiscountPreview =
+    loyaltyEligible && loyaltyPointsToRedeem > 0
+      ? Math.min(merchandiseCap, pointsToSar(loyaltyPointsToRedeem, loyaltySettings))
+      : 0;
+  const preCreditTotal = Math.max(0, preLoyaltyTotal - loyaltyDiscountPreview);
+  // Store credit is optional and spent last, on whatever is still payable.
+  const storeCreditEligible =
+    !!user &&
+    !isGuest &&
+    !!storeCredit?.is_enabled &&
+    !!storeCredit?.allow_checkout_use &&
+    !!storeCredit?.eligible &&
+    (storeCredit?.balance || 0) > 0;
+  const maxStoreCredit = storeCreditEligible
+    ? maxCreditForOrder(storeCredit!.balance, preCreditTotal)
+    : 0;
+  const storeCreditApplied = storeCreditEligible ? Math.min(storeCreditToApply, maxStoreCredit) : 0;
+  const total = Math.max(0, Math.round((preCreditTotal - storeCreditApplied) * 100) / 100);
   const { exclusive: netSubtotal, vat: vatAmount } = splitInclusiveVat(totalPrice);
+
+  const clearCoupon = () => {
+    setAppliedCoupon(null);
+    setUserCouponId(null);
+    setPromoCode("");
+  };
+
+  /** Swap an out-of-stock cart line for an alternative the customer picked. */
+  const replaceCartLine = async (unavailableId: string, alternativeId: string, quantity: number) => {
+    const { data, error } = await supabase
+      .from("products")
+      .select(PRODUCT_LIST_SELECT)
+      .eq("id", alternativeId)
+      .maybeSingle();
+    if (error || !data) throw new Error("تعذر جلب المنتج البديل");
+    removeItem(unavailableId);
+    addItem(toLegacyProduct(data as unknown as Product), quantity);
+    setUnavailableLines((prev) => prev.filter((l) => l.id !== unavailableId));
+  };
+
+  const removeCartLine = (unavailableId: string) => {
+    removeItem(unavailableId);
+    setUnavailableLines((prev) => prev.filter((l) => l.id !== unavailableId));
+  };
+
+  const applyPromoCode = async () => {
+    const code = promoCode.trim();
+    if (!code) return;
+    setApplyingCode(true);
+    try {
+      const { data: claim, error: claimErr } = await (supabase as any).rpc("claim_coupon_to_wallet", {
+        p_coupon_id: null,
+        p_code: code,
+        p_source: "code",
+      });
+      if (claimErr) throw claimErr;
+      const ucId = claim?.user_coupon_id as string | undefined;
+      if (!ucId) throw new Error("تعذر إضافة القسيمة");
+
+      const { data: uc, error: ucErr } = await (supabase as any)
+        .from("user_coupons")
+        .select("*, coupons(*)")
+        .eq("id", ucId)
+        .maybeSingle();
+      if (ucErr) throw ucErr;
+      const coupon = (uc?.coupons || null) as Coupon | null;
+      if (!coupon) throw new Error("القسيمة غير موجودة");
+
+      const preview = applyCouponToTotals(coupon, {
+        subtotal: totalPrice,
+        accountDiscount: discountAmount,
+        baseDelivery,
+        lang: "ar",
+      });
+      if ("error" in preview) throw new Error(preview.error);
+
+      setUserCouponId(ucId);
+      setAppliedCoupon(coupon);
+      toast({
+        title: "تم تطبيق القسيمة",
+        description: formatCouponBenefit(coupon, "ar"),
+      });
+    } catch (err: any) {
+      toast({
+        title: "كود غير صالح",
+        description: translateError(err?.message || String(err)),
+        variant: "destructive",
+      });
+    } finally {
+      setApplyingCode(false);
+    }
+  };
 
   if (!selectedBranch) {
     return (
@@ -650,6 +862,12 @@ const CheckoutPage = () => {
     }
 
     const trimmedName = name.trim();
+    if (appliedCoupon && couponPreview && "error" in couponPreview) {
+      setProcessing(false);
+      toast({ title: "القسيمة غير صالحة لهذا الطلب", description: couponPreview.error, variant: "destructive" });
+      return;
+    }
+
     const orderPayload = {
       user_id: user.id,
       customer_name: trimmedName || (isGuest ? "ضيف" : trimmedName),
@@ -660,12 +878,16 @@ const CheckoutPage = () => {
       subtotal: totalPrice,
       discount_percent: discountPercent,
       discount_amount: discountAmount,
-      delivery_fee: delivery,
-      total,
+      delivery_fee: baseDelivery,
+      total: Math.max(0, totalPrice - discountAmount - offerDiscount + baseDelivery),
       status: "pending",
       payment_method: effectivePayment === "cash" ? "cash" : "online",
       branch_id: selectedBranch.id,
       national_address: hasNational ? national : null,
+      user_coupon_id: userCouponId,
+      coupon_code: appliedCoupon?.code || promoCode.trim() || null,
+      coupon_discount_amount: couponProductDiscount,
+      coupon_delivery_waived: couponDeliveryWaived,
       notes: [
         `وقت التوصيل: ${selectedTime}`,
         `الفرع: ${selectedBranch.name}`,
@@ -689,22 +911,29 @@ const CheckoutPage = () => {
     );
 
     const result = stockResult as
-      | { success?: boolean; code?: string; order?: { id: string }; unavailable?: { name?: string; available?: number }[] }
+      | {
+          success?: boolean;
+          code?: string;
+          order?: { id: string; total?: number; delivery_fee?: number; coupon_discount_amount?: number };
+          pricing?: { total?: number; coupon_discount?: number; delivery_fee?: number };
+          unavailable?: { id?: string; name?: string; requested?: number; available?: number }[];
+        }
       | null;
 
     if (orderError || !result?.success || !result.order?.id) {
       setProcessing(false);
       const msg = orderError?.message || "";
       if (result?.code === "out_of_stock" || /OUT_OF_STOCK/i.test(msg)) {
-        const names = (result?.unavailable || [])
-          .slice(0, 3)
-          .map((u) => u.name || "منتج")
-          .join("، ");
+        const lines = (result?.unavailable || []).filter((u) => !!u.id) as UnavailableLine[];
+        if (lines.length) {
+          // Offer in-stock substitutes from the same category/brand instead of a dead end.
+          setUnavailableLines(lines);
+          setOutOfStockOpen(true);
+          return;
+        }
         toast({
           title: "كمية غير متوفرة في المخزون",
-          description: names
-            ? `راجع: ${names}. حدّث السلة أو قلل الكمية.`
-            : "بعض المنتجات تجاوزت المخزون المتاح.",
+          description: "بعض المنتجات تجاوزت المخزون المتاح.",
           variant: "destructive",
         });
         return;
@@ -720,6 +949,42 @@ const CheckoutPage = () => {
 
     const order = result.order;
 
+    // Server-side loyalty redeem after the order id exists (validates balance + caps by merchandise).
+    if (loyaltyEligible && loyaltyPointsToRedeem >= loyaltySettings.min_redeem_points) {
+      const { error: loyErr } = await (supabase as any).rpc("loyalty_apply_checkout_redeem", {
+        p_order_id: order.id,
+        p_points: loyaltyPointsToRedeem,
+      });
+      if (loyErr) {
+        toast({
+          title: "تعذر استبدال النقاط",
+          description: translateError(loyErr.message || "") || "تم إنشاء الطلب بدون خصم الولاء",
+          variant: "destructive",
+        });
+      }
+    }
+
+    // Server-side store credit (runs last, on whatever is still payable after coupon + loyalty).
+    let creditCoversOrder = false;
+    if (storeCreditEligible && storeCreditApplied > 0) {
+      const { data: creditRes, error: creditErr } = await (supabase as any).rpc("store_credit_apply_to_order", {
+        p_order_id: order.id,
+        p_amount: storeCreditApplied,
+      });
+      if (creditErr) {
+        toast({
+          title: "تعذر استخدام رصيد المحفظة",
+          description: translateError(creditErr.message || "") || "تم إنشاء الطلب بدون خصم الرصيد",
+          variant: "destructive",
+        });
+      } else {
+        creditCoversOrder = !!creditRes?.fully_paid;
+        setStoreCredit((s) =>
+          s ? { ...s, balance: Number(creditRes?.balance_after ?? s.balance) || 0 } : s,
+        );
+      }
+    }
+
     // Keep profile contact data in sync for next checkout / admin customers list
     if (!isGuest && (trimmedName || phone)) {
       void supabase
@@ -731,11 +996,16 @@ const CheckoutPage = () => {
         .eq("user_id", user.id);
     }
 
-    // Cash on delivery → done
-    if (effectivePayment === "cash") {
+    // Cash on delivery, or an order fully covered by wallet credit → nothing to charge
+    if (effectivePayment === "cash" || creditCoversOrder) {
       setOrderId(order.id);
       setSubmitted(true);
       markConverted();
+      trackCommerceEvent("purchase", {
+        value: Number(order.total ?? total),
+        orderId: order.id,
+        contentIds: items.map((i) => i.product.id),
+      });
       clearCart();
       setProcessing(false);
       toast({ title: "تم إرسال الطلب بنجاح ✅" });
@@ -1224,6 +1494,169 @@ const CheckoutPage = () => {
                 </div>
               ))}
             </div>
+            <div className="mb-4 space-y-2">
+              <Label htmlFor="promo-code" className="text-sm">كود خصم / قسيمة</Label>
+              <div className="flex gap-2">
+                <Input
+                  id="promo-code"
+                  value={promoCode}
+                  onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
+                  placeholder="مثال: SANAM10"
+                  disabled={!!appliedCoupon}
+                  dir="ltr"
+                  className="text-sm"
+                />
+                {appliedCoupon ? (
+                  <Button type="button" variant="outline" onClick={clearCoupon}>
+                    إزالة
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={applyingCode || !promoCode.trim()}
+                    onClick={() => void applyPromoCode()}
+                  >
+                    {applyingCode ? <Loader2 className="h-4 w-4 animate-spin" /> : "تطبيق"}
+                  </Button>
+                )}
+              </div>
+              {appliedCoupon ? (
+                <p className="text-xs text-green-700">
+                  {appliedCoupon.title} · {formatCouponBenefit(appliedCoupon, "ar")}
+                  {appliedCoupon.code ? ` (${appliedCoupon.code})` : ""}
+                </p>
+              ) : null}
+              {couponPreview && "error" in couponPreview ? (
+                <p className="text-xs text-destructive">{couponPreview.error}</p>
+              ) : null}
+            </div>
+            {loyaltyEligible && (
+              <div className="space-y-2 mb-4">
+                <Label className="text-sm flex items-center gap-1.5">
+                  <Gift className="h-3.5 w-3.5" />
+                  نقاط الولاء
+                  <span className="text-muted-foreground font-normal" dir="ltr">
+                    ({formatPoints(loyaltyBalance)} متاحة)
+                  </span>
+                </Label>
+                <div className="flex gap-2">
+                  <Input
+                    type="number"
+                    min={loyaltySettings.min_redeem_points}
+                    max={maxRedeemPoints}
+                    step={1}
+                    value={loyaltyPointsInput}
+                    onChange={(e) => setLoyaltyPointsInput(e.target.value)}
+                    placeholder={`الحد الأدنى ${loyaltySettings.min_redeem_points}`}
+                    dir="ltr"
+                    disabled={loyaltyPointsToRedeem > 0}
+                  />
+                  {loyaltyPointsToRedeem > 0 ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setLoyaltyPointsToRedeem(0);
+                        setLoyaltyPointsInput("");
+                      }}
+                    >
+                      إزالة
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => {
+                        const n = Math.floor(Number(loyaltyPointsInput) || 0);
+                        if (n < loyaltySettings.min_redeem_points) {
+                          toast({
+                            title: `الحد الأدنى ${loyaltySettings.min_redeem_points} نقطة`,
+                            variant: "destructive",
+                          });
+                          return;
+                        }
+                        if (n > maxRedeemPoints) {
+                          toast({
+                            title: "تجاوز الحد المسموح",
+                            description: `أقصى استبدال لهذا الطلب ${formatPoints(maxRedeemPoints)} نقطة`,
+                            variant: "destructive",
+                          });
+                          return;
+                        }
+                        setLoyaltyPointsToRedeem(n);
+                      }}
+                      disabled={!loyaltyPointsInput.trim() || maxRedeemPoints < loyaltySettings.min_redeem_points}
+                    >
+                      تطبيق
+                    </Button>
+                  )}
+                </div>
+                {loyaltyPointsToRedeem > 0 && (
+                  <p className="text-xs text-emerald-700">
+                    استبدال {formatPoints(loyaltyPointsToRedeem)} نقطة ≈ خصم {loyaltyDiscountPreview.toFixed(2)} ر.س (يُخصم من الخادم بعد إنشاء الطلب)
+                  </p>
+                )}
+              </div>
+            )}
+            {storeCreditEligible && (
+              <div className="space-y-2 mb-4">
+                <Label className="text-sm flex items-center gap-1.5">
+                  <Wallet className="h-3.5 w-3.5" />
+                  رصيد المحفظة
+                  <span className="text-muted-foreground font-normal" dir="ltr">
+                    ({formatSar(storeCredit?.balance)} ر.س)
+                  </span>
+                </Label>
+                <div className="flex gap-2">
+                  <Input
+                    type="number"
+                    min={0}
+                    max={maxStoreCredit}
+                    step={0.5}
+                    value={storeCreditInput}
+                    onChange={(e) => setStoreCreditInput(e.target.value)}
+                    placeholder={`حتى ${formatSar(maxStoreCredit)} ر.س`}
+                    dir="ltr"
+                    disabled={storeCreditToApply > 0}
+                  />
+                  {storeCreditToApply > 0 ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setStoreCreditToApply(0);
+                        setStoreCreditInput("");
+                      }}
+                    >
+                      إزالة
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => {
+                        const raw = Number(storeCreditInput);
+                        const amount = Math.round((Number.isFinite(raw) && raw > 0 ? raw : maxStoreCredit) * 100) / 100;
+                        if (amount <= 0) {
+                          toast({ title: "أدخل مبلغاً صحيحاً", variant: "destructive" });
+                          return;
+                        }
+                        const capped = Math.min(amount, maxStoreCredit);
+                        setStoreCreditToApply(capped);
+                        setStoreCreditInput(formatSar(capped));
+                      }}
+                      disabled={maxStoreCredit <= 0}
+                    >
+                      استخدام
+                    </Button>
+                  )}
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  رصيد استرداد يمكنك استخدامه اختيارياً، ويُخصم من الخادم بعد إنشاء الطلب.
+                </p>
+              </div>
+            )}
             <div className="border-t pt-3 space-y-2 text-sm">
               <div className="flex justify-between">
                 <span className="text-muted-foreground">المجموع</span>
@@ -1239,15 +1672,41 @@ const CheckoutPage = () => {
                   <span>−{discountAmount.toFixed(2)} ر.س</span>
                 </div>
               )}
+              {offerDiscount > 0 && (
+                <div className="flex justify-between text-green-600">
+                  <span>عروض الكمية</span>
+                  <span>−{offerDiscount.toFixed(2)} ر.س</span>
+                </div>
+              )}
+              {couponProductDiscount > 0 && (
+                <div className="flex justify-between text-green-600">
+                  <span>خصم القسيمة{appliedCoupon?.code ? ` (${appliedCoupon.code})` : ""}</span>
+                  <span>−{couponProductDiscount.toFixed(2)} ر.س</span>
+                </div>
+              )}
+              {loyaltyDiscountPreview > 0 && (
+                <div className="flex justify-between text-green-600">
+                  <span>خصم نقاط الولاء ({formatPoints(loyaltyPointsToRedeem)})</span>
+                  <span>−{loyaltyDiscountPreview.toFixed(2)} ر.س</span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span className="text-muted-foreground">
                   التوصيل
-                  {distanceKm != null && delivery > 0 ? (
+                  {couponDeliveryWaived > 0 ? (
+                    <span className="text-[11px] text-green-600 block">مجاني (قسيمة)</span>
+                  ) : distanceKm != null && delivery > 0 ? (
                     <span className="text-[11px] text-muted-foreground/80 block">~{distanceKm.toFixed(1)} كم من الفرع</span>
                   ) : null}
                 </span>
                 <span className={delivery === 0 ? "text-green-500" : ""}>{delivery === 0 ? "مجاني" : `${delivery} ر.س`}</span>
               </div>
+              {storeCreditApplied > 0 && (
+                <div className="flex justify-between text-green-600">
+                  <span>رصيد المحفظة</span>
+                  <span>−{formatSar(storeCreditApplied)} ر.س</span>
+                </div>
+              )}
               <div className="flex justify-between font-heading font-bold text-lg pt-2 border-t">
                 <span>الإجمالي</span>
                 <span className="text-primary">{total.toFixed(2)} ر.س</span>
@@ -1256,7 +1715,7 @@ const CheckoutPage = () => {
             <Button className="w-full mt-4" size="lg" onClick={handleSubmit} disabled={processing || totalPrice < minOrder}>
               {processing ? <><Loader2 className="h-4 w-4 ml-2 animate-spin" /> جاري المعالجة...</> :
                 totalPrice < minOrder ? `أقل طلب ${minOrder} ر.س` :
-                paymentMethod === "online" ? "متابعة للدفع" : "تأكيد الطلب"}
+                paymentMethod === "online" && total > 0 ? "متابعة للدفع" : "تأكيد الطلب"}
             </Button>
             <Link to="/cart">
               <Button variant="outline" className="w-full mt-2" size="lg">
@@ -1273,6 +1732,14 @@ const CheckoutPage = () => {
           </div>
         </div>
       </main>
+      <OutOfStockDialog
+        open={outOfStockOpen}
+        onOpenChange={setOutOfStockOpen}
+        lines={unavailableLines}
+        branchId={selectedBranch?.id ?? null}
+        onReplace={replaceCartLine}
+        onRemove={removeCartLine}
+      />
     </div>
   );
 };

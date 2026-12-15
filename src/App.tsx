@@ -30,6 +30,7 @@ const CustomerOrdersPage = lazy(() => import("./pages/CustomerOrdersPage"));
 const OrderTrackingPage = lazy(() => import("./pages/OrderTrackingPage"));
 const CustomerComplaintsPage = lazy(() => import("./pages/CustomerComplaintsPage"));
 const PrivacyPolicyPage = lazy(() => import("./pages/PrivacyPolicyPage"));
+const PrivacyNotice = lazy(() => import("./components/privacy/PrivacyNotice"));
 const TermsPage = lazy(() => import("./pages/TermsPage"));
 const PaymentPage = lazy(() => import("./pages/PaymentPage"));
 const PaymentResultPage = lazy(() => import("./pages/PaymentResultPage"));
@@ -52,6 +53,10 @@ const AdminSalesPage = lazy(() => import("./pages/admin/AdminSalesPage"));
 const AdminLoginPage = lazy(() => import("./pages/admin/AdminLoginPage"));
 const AdminCustomersPage = lazy(() => import("./pages/admin/AdminCustomersPage"));
 const AdminAnnouncementsPage = lazy(() => import("./pages/admin/AdminAnnouncementsPage"));
+const AdminCouponsPage = lazy(() => import("./pages/admin/AdminCouponsPage"));
+const AdminLoyaltyPage = lazy(() => import("./pages/admin/AdminLoyaltyPage"));
+const AdminStoreCreditPage = lazy(() => import("./pages/admin/AdminStoreCreditPage"));
+const AdminQuantityOffersPage = lazy(() => import("./pages/admin/AdminQuantityOffersPage"));
 const AdminPaymentsPage = lazy(() => import("./pages/admin/AdminPaymentsPage"));
 const AdminHomePage = lazy(() => import("./pages/admin/AdminHomePage"));
 const AdminEmailLogsPage = lazy(() => import("./pages/admin/AdminEmailLogsPage"));
@@ -113,6 +118,9 @@ const App = () => (
           <RouteTracker />
           <CustomerOrderAlertsListener />
           <BranchPickerDialog />
+          <Suspense fallback={null}>
+            <PrivacyNotice />
+          </Suspense>
           <Suspense fallback={<RouteFallback />}>
           <Routes>
             {/* Critical storefront paths — eager for first paint */}
@@ -147,6 +155,10 @@ const App = () => (
             <Route path="/admin/complaints" element={<AdminComplaintsPage />} />
             <Route path="/admin/customers" element={<AdminCustomersPage />} />
             <Route path="/admin/announcements" element={<AdminAnnouncementsPage />} />
+            <Route path="/admin/coupons" element={<AdminCouponsPage />} />
+            <Route path="/admin/loyalty" element={<AdminLoyaltyPage />} />
+            <Route path="/admin/store-credit" element={<AdminStoreCreditPage />} />
+            <Route path="/admin/quantity-offers" element={<AdminQuantityOffersPage />} />
             <Route path="/admin/home" element={<AdminHomePage />} />
             <Route path="/admin/drivers" element={<AdminDriversPage />} />
             <Route path="/admin/branches" element={<AdminBranchesPage />} />

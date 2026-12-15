@@ -14,6 +14,7 @@ import { useRecaptcha } from "@/hooks/useRecaptcha";
 import { Capacitor } from "@capacitor/core";
 import { openBlankOAuthPopup, openOAuthWindow } from "@/lib/google-web-auth";
 import { startGuestSession } from "@/lib/guest";
+import { recordPrivacyConsent } from "@/lib/privacy";
 
 const REMEMBER_KEY = "sanam:customer-login-remember";
 
@@ -38,6 +39,7 @@ const AuthPage = () => {
   const [email, setEmail] = useState(remembered?.email || "");
   const [password, setPassword] = useState(remembered?.password || "");
   const [rememberLogin, setRememberLogin] = useState(!!remembered);
+  const [privacyAgree, setPrivacyAgree] = useState(false);
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const navigate = useNavigate();
@@ -313,6 +315,15 @@ const AuthPage = () => {
           setLoading(false);
           return;
         }
+        if (!privacyAgree) {
+          toast({
+            title: "الموافقة مطلوبة",
+            description: "يجب الموافقة على سياسة الخصوصية وشروط الاستخدام لإنشاء الحساب",
+            variant: "destructive",
+          });
+          setLoading(false);
+          return;
+        }
         const { data: created, error: createError } = await supabase.functions.invoke("register-customer", {
           body: { email, password, full_name: fullName, phone },
         });
@@ -333,6 +344,16 @@ const AuthPage = () => {
         }
         const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
         if (signInError) throw signInError;
+        try {
+          await recordPrivacyConsent("customer_signup");
+        } catch (consentErr) {
+          console.warn("Privacy consent recording failed:", consentErr);
+        }
+        try {
+          await (supabase as any).rpc("claim_registration_coupons");
+        } catch (couponErr) {
+          console.warn("Registration coupons claim failed:", couponErr);
+        }
         supabase.functions
           .invoke("send-transactional-email", {
             body: {
@@ -428,7 +449,28 @@ const AuthPage = () => {
                 </div>
               )}
 
-              <Button type="submit" className="w-full text-sm" disabled={loading}>
+              {!isLogin && (
+                <label htmlFor="privacy-agree" className="flex items-start gap-2 cursor-pointer select-none">
+                  <Checkbox
+                    id="privacy-agree"
+                    checked={privacyAgree}
+                    onCheckedChange={(v) => setPrivacyAgree(v === true)}
+                    className="mt-0.5"
+                  />
+                  <span className="text-xs leading-5 text-muted-foreground">
+                    أوافق على{" "}
+                    <Link to="/privacy" className="text-primary hover:underline" target="_blank" rel="noreferrer">
+                      سياسة الخصوصية
+                    </Link>{" "}
+                    و
+                    <Link to="/terms" className="text-primary hover:underline" target="_blank" rel="noreferrer">
+                      شروط الاستخدام
+                    </Link>
+                  </span>
+                </label>
+              )}
+
+              <Button type="submit" className="w-full text-sm" disabled={loading || (!isLogin && !privacyAgree)}>
                 {loading ? "جاري المعالجة..." : isLogin ? "تسجيل الدخول" : "إنشاء حساب"}
               </Button>
             </form>

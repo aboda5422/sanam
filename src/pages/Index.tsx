@@ -1,7 +1,7 @@
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import AnnouncementBar from "@/components/layout/AnnouncementBar";
-import HomeSections from "@/components/home/HomeSections";
+import HomeLayoutRenderer from "@/components/home/HomeLayoutRenderer";
 import SeoHead from "@/components/seo/SeoHead";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { BRAND } from "@/lib/brand";
@@ -28,7 +28,7 @@ const Index = () => {
         <h1 className="font-heading font-bold text-2xl md:text-3xl text-start mb-6">
           {t(BRAND.fullNameAr, BRAND.fullNameEn)}
         </h1>
-        <HomeSections />
+        <HomeLayoutRenderer />
       </main>
       {/* Desktop footer only — mobile uses bottom nav; avoids heavy footer logo as LCP */}
       <div className="hidden md:block">

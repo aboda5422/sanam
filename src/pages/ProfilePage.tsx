@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { User, Package, MapPin, Mail, Save, Loader2, AlertTriangle, ShoppingCart, Settings, LogOut, Plus, Pencil, X, KeyRound, FileText } from "lucide-react";
+import { User, Package, MapPin, Mail, Save, Loader2, AlertTriangle, ShoppingCart, Settings, LogOut, Plus, Pencil, X, KeyRound, FileText, Gift, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,8 +18,13 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { notifyAddressesChanged } from "@/lib/branch";
 import { translateError } from "@/lib/error-messages";
 import { openOrderInvoice } from "@/lib/order-invoice";
+import { formatPoints, parseLoyaltySettings, pointsToSar } from "@/lib/loyalty";
+import PrivacyAccountControls from "@/components/privacy/PrivacyAccountControls";
+import ReorderButton from "@/components/orders/ReorderButton";
+import StoreCreditPanel from "@/components/wallet/StoreCreditPanel";
+import { formatSar, parseStoreCreditSummary, type StoreCreditSummary } from "@/lib/store-credit";
 
-const PROFILE_TABS = new Set(["profile", "addresses", "orders", "settings"]);
+const PROFILE_TABS = new Set(["profile", "addresses", "orders", "wallet", "settings"]);
 const profileTabTriggerClass =
   "group relative flex aspect-square h-auto w-full flex-col items-center justify-center gap-2.5 rounded-2xl border border-border/70 bg-card px-3 py-4 text-sm font-semibold text-muted-foreground shadow-sm transition-all hover:border-primary/30 hover:bg-primary/5 hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-md data-[state=active]:ring-2 data-[state=active]:ring-primary/20";
 
@@ -63,6 +68,10 @@ const ProfilePage = () => {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [savingPassword, setSavingPassword] = useState(false);
+  const [loyaltyBalance, setLoyaltyBalance] = useState<number | null>(null);
+  const [loyaltyEnabled, setLoyaltyEnabled] = useState(false);
+  const [loyaltySarPerPoint, setLoyaltySarPerPoint] = useState(0.01);
+  const [storeCredit, setStoreCredit] = useState<StoreCreditSummary | null>(null);
 
   const setActiveTab = (tab: string) => {
     const next = new URLSearchParams(searchParams);
@@ -129,10 +138,20 @@ const ProfilePage = () => {
       if (!session) { navigate("/auth"); return; }
       setUser(session.user);
 
-      const [profileRes, ordersRes] = await Promise.all([
+      const [profileRes, ordersRes, loyaltyAccRes, loyaltySettingsRes, storeCreditRes] = await Promise.all([
         supabase.from("profiles").select("*").eq("user_id", session.user.id).maybeSingle(),
         supabase.from("orders").select("*, order_items(*)").eq("user_id", session.user.id).order("created_at", { ascending: false }),
+        (supabase as any).from("loyalty_accounts").select("points_balance").eq("user_id", session.user.id).maybeSingle(),
+        supabase.from("store_settings").select("value").eq("key", "loyalty").maybeSingle(),
+        (supabase as any).rpc("store_credit_get_summary", { p_user_id: null }),
       ]);
+
+      const loyaltySettings = parseLoyaltySettings(loyaltySettingsRes.data?.value);
+      const isGuestProfile = Boolean((profileRes.data as any)?.is_guest);
+      setStoreCredit(isGuestProfile ? null : parseStoreCreditSummary(storeCreditRes.data));
+      setLoyaltyEnabled(Boolean(loyaltySettings.is_enabled && !isGuestProfile));
+      setLoyaltySarPerPoint(Number(loyaltySettings.sar_per_point_redeem) || 0.01);
+      setLoyaltyBalance(isGuestProfile ? null : Number((loyaltyAccRes.data as any)?.points_balance ?? 0) || 0);
 
       if (profileRes.data) {
         setProfile(profileRes.data);
@@ -255,6 +274,21 @@ const ProfilePage = () => {
               </span>
               <span>{t("طلباتي", "Orders")}</span>
             </TabsTrigger>
+            {storeCredit?.is_enabled && (
+              <TabsTrigger value="wallet" className={profileTabTriggerClass}>
+                <span className="relative flex h-12 w-12 items-center justify-center rounded-2xl bg-muted/80 text-current transition-colors group-data-[state=active]:bg-primary group-data-[state=active]:text-primary-foreground">
+                  <Wallet className="h-6 w-6" aria-hidden />
+                </span>
+                <span>
+                  {t("المحفظة", "Wallet")}
+                  {(storeCredit?.balance || 0) > 0 && (
+                    <span className="block text-[11px] font-normal text-muted-foreground" dir="ltr">
+                      {formatSar(storeCredit?.balance)} {t("ر.س", "SAR")}
+                    </span>
+                  )}
+                </span>
+              </TabsTrigger>
+            )}
             <TabsTrigger value="settings" className={profileTabTriggerClass}>
               <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-muted/80 text-current transition-colors group-data-[state=active]:bg-primary group-data-[state=active]:text-primary-foreground">
                 <Settings className="h-6 w-6" aria-hidden />
@@ -265,6 +299,24 @@ const ProfilePage = () => {
 
           {/* Profile Tab */}
           <TabsContent value="profile">
+            {loyaltyEnabled && loyaltyBalance != null && (
+              <Card className="mb-4 border-primary/20 bg-primary/5">
+                <CardContent className="py-4 flex items-center gap-3">
+                  <div className="rounded-full bg-primary/10 p-2.5">
+                    <Gift className="h-5 w-5 text-primary" />
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-sm text-muted-foreground">{t("رصيد نقاط الولاء", "Loyalty points")}</p>
+                    <p className="font-heading font-bold text-xl" dir="ltr">
+                      {formatPoints(loyaltyBalance)}
+                      <span className="text-sm font-normal text-muted-foreground ms-2">
+                        ≈ {pointsToSar(loyaltyBalance, { sar_per_point_redeem: loyaltySarPerPoint }).toFixed(2)} {t("ر.س", "SAR")}
+                      </span>
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
             <Card>
               <CardHeader>
                 <div className="flex items-center justify-between gap-2">
@@ -624,7 +676,10 @@ const ProfilePage = () => {
                                     </button>
                                   )}
                                 </div>
-                                <span className="font-bold text-primary">{order.total} {t("ر.س", "SAR")}</span>
+                                <div className="flex items-center gap-2">
+                                  {order.status === "delivered" && <ReorderButton orderId={order.id} />}
+                                  <span className="font-bold text-primary">{order.total} {t("ر.س", "SAR")}</span>
+                                </div>
                               </div>
                             </CardContent>
                           </Card>
@@ -634,6 +689,17 @@ const ProfilePage = () => {
                   </div>
                 )}
               </div>
+            )}
+          </TabsContent>
+
+          {/* Wallet Tab */}
+          <TabsContent value="wallet">
+            {storeCredit?.is_enabled && user?.id ? (
+              <StoreCreditPanel userId={user.id} />
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {t("محفظة الرصيد غير مفعّلة حالياً.", "The store credit wallet is currently disabled.")}
+              </p>
             )}
           </TabsContent>
 
@@ -647,6 +713,7 @@ const ProfilePage = () => {
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
+                <PrivacyAccountControls />
                 <div className="space-y-2">
                   <button
                     type="button"

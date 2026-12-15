@@ -1,4 +1,5 @@
-﻿import { Plus, Minus } from "lucide-react";
+import { useMemo } from "react";
+import { Plus, Minus, Clock, Gift } from "lucide-react";
 import { useCart } from "@/contexts/CartContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { Product } from "@/types/product";
@@ -6,6 +7,10 @@ import { toLegacyProduct } from "@/types/product";
 import { SmartImage } from "@/components/ui/SmartImage";
 import { Link } from "react-router-dom";
 import { productDisplayName } from "@/lib/product-display";
+import { normalizeStorefrontProduct, offerEndsLabel } from "@/lib/offer-schedule";
+import { hasDualUnit, unitListPrice, unitSellPrice } from "@/lib/product-units";
+import { useQuantityOffers } from "@/hooks/useQuantityOffers";
+import { badgeOfferFor, offerBadgeLabel } from "@/lib/quantity-offers";
 
 interface ProductCardProps {
   product: Product;
@@ -13,14 +18,28 @@ interface ProductCardProps {
   priority?: boolean;
 }
 
-const ProductCard = ({ product, priority = false }: ProductCardProps) => {
+const ProductCard = ({ product: rawProduct, priority = false }: ProductCardProps) => {
   const { items, addItem, updateQuantity } = useCart();
   const { t, lang } = useLanguage();
+  // Respect offer schedule (not started / ended / disabled) and offer channel before showing or charging.
+  const product = useMemo(() => normalizeStorefrontProduct(rawProduct), [rawProduct]);
+  const endsLabel = offerEndsLabel(rawProduct, lang === "en" ? "en" : "ar");
+  const dual = hasDualUnit(product) && product.alt_price != null;
+  const altSell = dual ? unitSellPrice(product as any, "alt", "app") : 0;
+  const altList = dual ? unitListPrice(product as any, "alt", "app") : undefined;
+  const unitLabel = (product.unit || "").trim();
   const cartItem = items.find((i) => i.product.id === product.id);
   const legacyProduct = toLegacyProduct(product);
-  const discount = product.original_price
-    ? Math.round(((product.original_price - product.price) / product.original_price) * 100)
-    : 0;
+  const { offers, branchId } = useQuantityOffers();
+  const quantityOffer = badgeOfferFor(offers, {
+    productId: product.id,
+    categoryId: product.category_id,
+    branchId,
+  });
+  const discount =
+    product.original_price && product.original_price > product.price
+      ? Math.round(((product.original_price - product.price) / product.original_price) * 100)
+      : 0;
   const displayName = productDisplayName(product, lang);
   const sar = t("ر.س", "SAR");
   const isPlaceholder =
@@ -100,13 +119,43 @@ const ProductCard = ({ product, priority = false }: ProductCardProps) => {
       </div>
 
       <div className="px-2 pb-3 pt-1">
-        <div className="flex items-baseline gap-1 mb-0.5">
-          <span className="font-heading font-bold text-foreground text-base">{product.price.toFixed(2)}</span>
+        <div className="flex items-baseline gap-1 mb-0.5 flex-wrap">
+          <span className={`font-heading font-bold text-base ${discount > 0 ? "text-destructive" : "text-foreground"}`}>
+            {product.price.toFixed(2)}
+          </span>
           <span className="text-xs text-muted-foreground">{sar}</span>
+          {unitLabel && (dual || product.size_label) ? (
+            <span className="text-[10px] text-muted-foreground">/ {unitLabel}</span>
+          ) : null}
         </div>
-        {product.original_price && (
+        {discount > 0 && product.original_price ? (
           <span className="text-xs text-muted-foreground line-through block">
             {product.original_price.toFixed(2)} {sar}
+          </span>
+        ) : null}
+        {dual && (
+          <p className="text-[11px] text-muted-foreground">
+            {(product.alt_unit || "").trim()}:{" "}
+            <span className={altList != null ? "font-semibold text-destructive" : undefined}>
+              {altSell.toFixed(2)} {sar}
+            </span>
+            {altList != null ? (
+              <span dir="ltr" className="line-through ms-1">
+                {altList.toFixed(2)} {sar}
+              </span>
+            ) : null}
+          </p>
+        )}
+        {discount > 0 && endsLabel ? (
+          <p className="text-[10px] text-destructive font-semibold flex items-center gap-0.5 mt-0.5">
+            <Clock className="h-3 w-3" />
+            {endsLabel}
+          </p>
+        ) : null}
+        {quantityOffer && (
+          <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">
+            <Gift className="h-3 w-3" />
+            {offerBadgeLabel(quantityOffer, lang === "en" ? "en" : "ar")}
           </span>
         )}
         <Link to={`/product/${product.id}`}>
@@ -114,9 +163,17 @@ const ProductCard = ({ product, priority = false }: ProductCardProps) => {
             {displayName}
           </h3>
         </Link>
-        {(product.brand || product.size_label) && (
+        {(product.brand || product.size_label || (dual && product.units_per_pack)) && (
           <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-1">
-            {[product.brand, product.size_label].filter(Boolean).join(" · ")}
+            {[
+              product.brand,
+              product.size_label,
+              dual && product.units_per_pack
+                ? `${unitLabel || t("كرتون", "Pack")} = ${product.units_per_pack} ${(product.alt_unit || "").trim()}`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         )}
         {product.extra_label && (

@@ -11,6 +11,9 @@ import DriverRatingDialog from "@/components/rating/DriverRatingDialog";
 import { useLanguage } from "@/contexts/LanguageContext";
 import CustomerDriverTracker from "@/components/tracking/CustomerDriverTracker";
 import OrderChatPanel from "@/components/orders/OrderChatPanel";
+import ReorderButton from "@/components/orders/ReorderButton";
+import OutOfStockResolver from "@/components/orders/OutOfStockResolver";
+import { isLineDropped, substitutionLabel } from "@/lib/substitutions";
 
 const steps = [
   { key: "pending", label: "تم استلام الطلب", icon: Clock, description: "تم استلام طلبك بنجاح وبانتظار التجهيز" },
@@ -336,19 +339,34 @@ const OrderTrackingPage = () => {
           </CardContent>
         </Card>
 
+        {/* Unavailable items waiting on the customer */}
+        <OutOfStockResolver items={order.order_items || []} onResolved={fetchOrder} />
+
         {/* Order Items */}
         <Card>
           <CardContent className="p-4">
             <h3 className="font-bold text-sm mb-3">تفاصيل الطلب</h3>
             <div className="space-y-2">
-              {order.order_items?.map((item: any) => (
-                <div key={item.id} className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">
-                    {item.product_name} × {item.quantity}
-                  </span>
-                  <span className="font-medium">{item.total_price} ر.س</span>
-                </div>
-              ))}
+              {order.order_items?.map((item: any) => {
+                const dropped = isLineDropped(item.substitution_status);
+                const note = substitutionLabel(item.substitution_status);
+                return (
+                  <div key={item.id} className="flex justify-between text-sm">
+                    <span className={dropped ? "text-muted-foreground line-through" : "text-muted-foreground"}>
+                      {item.product_name} × {item.quantity}
+                      {note ? <span className="text-[11px] text-amber-600 me-1"> — {note}</span> : null}
+                      {item.original_product_name ? (
+                        <span className="block text-[11px] text-muted-foreground">
+                          بدلاً من: {item.original_product_name}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className={`font-medium ${dropped ? "line-through text-muted-foreground" : ""}`}>
+                      {item.total_price} ر.س
+                    </span>
+                  </div>
+                );
+              })}
             </div>
             <div className="border-t mt-3 pt-3 space-y-1">
               <div className="flex justify-between text-sm">
@@ -391,6 +409,7 @@ const OrderTrackingPage = () => {
                   {t("✅ تم إرسال تقييمك، شكراً لك!", "✅ Your rating was submitted, thank you!")}
                 </p>
               )}
+              <ReorderButton orderId={order.id} size="default" variant="default" className="w-full sm:w-auto sm:me-2" />
               <Button
                 variant="secondary"
                 size="sm"

@@ -3,13 +3,21 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Product } from "@/types/product";
 import { useBranch } from "@/contexts/BranchContext";
 import { CATALOG_BRANCH_PRODUCT_SELECT, CATALOG_BRANCH_VIEW } from "@/lib/catalog";
+import { normalizeStorefrontProduct, normalizeStorefrontProducts } from "@/lib/offer-schedule";
+import {
+  DEFAULT_FILTERS,
+  parseFacets,
+  type CategoryFacets,
+  type CategoryFilters,
+} from "@/lib/product-filters";
+
+const OFFER_SCHEDULE_COLUMNS =
+  "offer_channel, offer_unit, offer_starts_at, offer_ends_at, offer_enabled, alt_unit, alt_price, alt_original_price, units_per_pack";
 
 /** Lean columns for grids/lists — skip gallery/description blobs. */
-const PRODUCT_LIST_SELECT =
-  "id, name, name_en, price, original_price, image, category_id, unit, is_active, is_featured, sort_order, extra_label, brand, size_label, branch_id, stock_quantity";
+export const PRODUCT_LIST_SELECT = `id, name, name_en, price, original_price, image, category_id, unit, is_active, is_featured, sort_order, extra_label, brand, size_label, branch_id, stock_quantity, created_at, ${OFFER_SCHEDULE_COLUMNS}`;
 
-const PRODUCT_DETAIL_SELECT =
-  "id, name, name_en, price, original_price, image, category_id, unit, description, is_active, is_featured, sort_order, barcode, brand, origin_country, size_label, product_form, gallery_urls, extra_label, stock_quantity, cost_price, branch_id";
+const PRODUCT_DETAIL_SELECT = `id, name, name_en, price, original_price, image, category_id, unit, description, is_active, is_featured, sort_order, barcode, brand, origin_country, size_label, product_form, gallery_urls, extra_label, stock_quantity, cost_price, branch_id, ${OFFER_SCHEDULE_COLUMNS}`;
 
 /** Resolve a product id (legacy or canonical) to the selected branch overlay when needed. */
 async function resolveProductForBranch(productId: string, branchId: string): Promise<Product | null> {
@@ -31,7 +39,7 @@ async function resolveProductForBranch(productId: string, branchId: string): Pro
   if (!data) return null;
   const row = data as Product & { is_active?: boolean };
   if (row.is_active === false) return null;
-  return row as Product;
+  return normalizeStorefrontProduct(row as unknown as Product);
 }
 
 export const CATEGORY_PAGE_SIZE = 28;
@@ -61,43 +69,94 @@ export const useProducts = (categoryId?: string, opts?: ListOpts) => {
       if (limit != null) query = query.limit(limit);
       const { data, error } = await query;
       if (error) throw error;
-      return (data || []) as Product[];
+      return normalizeStorefrontProducts((data || []) as unknown as Product[]);
     },
   });
 };
 
-/** Paginated category grid — first page for paint, more on demand. */
+/**
+ * Paginated category grid — first page for paint, more on demand.
+ * Reads the branch catalog overlay so price/stock/offer filters hit real columns.
+ * `offerProductIds` lets a live quantity offer ("اشترِ 2 واحصل على 1") count as an offer.
+ */
 export const useCategoryProductsInfinite = (
   categoryId?: string,
+  filters: CategoryFilters = DEFAULT_FILTERS,
+  offerContext: { productIds?: string[]; coversCategory?: boolean } = {},
   pageSize: number = CATEGORY_PAGE_SIZE,
 ) => {
   const { selectedBranch } = useBranch();
   const branchId = selectedBranch?.id;
+  const offerIds = offerContext.productIds ?? [];
   return useInfiniteQuery({
-    queryKey: ["products-infinite", categoryId, branchId, pageSize],
+    queryKey: [
+      "products-infinite",
+      categoryId,
+      branchId,
+      pageSize,
+      filters,
+      offerContext.coversCategory ? "offer-all" : offerIds.join(","),
+    ],
     enabled: !!branchId && !!categoryId,
     staleTime: 60_000,
     initialPageParam: 0,
     queryFn: async ({ pageParam }) => {
       const from = pageParam * pageSize;
       const to = from + pageSize - 1;
-      const { data, error } = await supabase
-        .from("products")
-        .select(PRODUCT_LIST_SELECT)
+      let query = supabase
+        .from(CATALOG_BRANCH_VIEW as any)
+        // the first page carries the filtered total so the UI can label it
+        .select(CATALOG_BRANCH_PRODUCT_SELECT, pageParam === 0 ? { count: "exact" } : undefined)
         .eq("is_active", true)
         .eq("branch_id", branchId!)
-        .eq("category_id", categoryId!)
-        .gt("stock_quantity", 0)
-        .order("sort_order")
-        .range(from, to);
+        .eq("category_id", categoryId!);
+
+      if (filters.inStockOnly) query = query.gt("stock_quantity", 0);
+      if (filters.minPrice != null) query = query.gte("price", filters.minPrice);
+      if (filters.maxPrice != null) query = query.lte("price", filters.maxPrice);
+      if (filters.brands.length) query = query.in("brand", filters.brands);
+      if (filters.units.length) query = query.in("unit", filters.units);
+      if (filters.onOfferOnly && !offerContext.coversCategory) {
+        query = offerIds.length
+          ? query.or(`has_offer.eq.true,id.in.(${offerIds.join(",")})`)
+          : query.eq("has_offer", true);
+      }
+
+      if (filters.sort === "price_asc") query = query.order("price", { ascending: true });
+      else if (filters.sort === "price_desc") query = query.order("price", { ascending: false });
+      else if (filters.sort === "newest") query = query.order("created_at", { ascending: false });
+      else query = query.order("sort_order");
+
+      const { data, error, count } = await query.range(from, to);
       if (error) throw error;
-      const rows = (data || []) as Product[];
+      const rows = normalizeStorefrontProducts((data || []) as unknown as Product[]);
       return {
         rows,
+        total: count ?? null,
         nextPage: rows.length === pageSize ? pageParam + 1 : undefined,
       };
     },
     getNextPageParam: (last) => last.nextPage,
+  });
+};
+
+/** Brand / unit / price options for the current branch + category. */
+export const useCategoryFacets = (categoryId?: string, inStockOnly = true) => {
+  const { selectedBranch } = useBranch();
+  const branchId = selectedBranch?.id;
+  return useQuery<CategoryFacets>({
+    queryKey: ["category-facets", categoryId, branchId, inStockOnly],
+    enabled: !!branchId && !!categoryId,
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).rpc("category_filter_facets", {
+        p_branch_id: branchId,
+        p_category_id: categoryId,
+        p_in_stock_only: inStockOnly,
+      });
+      if (error) throw error;
+      return parseFacets(data);
+    },
   });
 };
 
@@ -119,7 +178,7 @@ export const useFeaturedProducts = (limit: number = FEATURED_LIMIT) => {
         .order("sort_order")
         .limit(limit);
       if (error) throw error;
-      return (data || []) as Product[];
+      return normalizeStorefrontProducts((data || []) as unknown as Product[]);
     },
   });
 };
@@ -145,7 +204,7 @@ export const useProduct = (id?: string) => {
       if (error) throw error;
       if (!data) return null;
 
-      const product = data as Product;
+      const product = normalizeStorefrontProduct(data as unknown as Product);
       if (branchId && product.branch_id && product.branch_id !== branchId) {
         const remapped = await resolveProductForBranch(id!, branchId);
         if (remapped) return remapped;
@@ -173,7 +232,7 @@ export const useAllProducts = () => {
         .order("sort_order")
         .limit(500);
       if (error) throw error;
-      return (data || []) as Product[];
+      return normalizeStorefrontProducts((data || []) as unknown as Product[]);
     },
   });
 };

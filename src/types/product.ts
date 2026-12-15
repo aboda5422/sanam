@@ -1,4 +1,4 @@
-﻿// Product type matching the database schema
+// Product type matching the database schema
 export interface Product {
   id: string;
   name: string;
@@ -22,6 +22,16 @@ export interface Product {
   extra_label?: string | null;
   stock_quantity?: number;
   cost_price?: number | null;
+  offer_channel?: string | null;
+  offer_unit?: string | null;
+  offer_starts_at?: string | null;
+  offer_ends_at?: string | null;
+  offer_enabled?: boolean | null;
+  alt_unit?: string | null;
+  alt_price?: number | null;
+  alt_original_price?: number | null;
+  units_per_pack?: number | null;
+  created_at?: string | null;
 }
 
 export interface Category {

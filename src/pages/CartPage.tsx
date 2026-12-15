@@ -8,15 +8,29 @@ import { useBranch } from "@/contexts/BranchContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { splitInclusiveVat } from "@/lib/vat";
 import { useCustomerOrderAlerts } from "@/hooks/useCustomerOrderAlerts";
+import { useQuantityOffers } from "@/hooks/useQuantityOffers";
+import { badgeOfferFor, computeCartOffers, offerBadgeLabel, unitsToNextReward } from "@/lib/quantity-offers";
 
 const CartPage = () => {
   const { items, updateQuantity, removeItem, clearCart, totalPrice } = useCart();
   const { selectedBranch } = useBranch();
   const { t, lang } = useLanguage();
   const { hasActiveOrder, activeOrders, primaryAlertOrderId } = useCustomerOrderAlerts();
+  const { offers, branchId } = useQuantityOffers();
+  const cartOffers = computeCartOffers(
+    items.map(({ product, quantity }) => ({
+      productId: product.id,
+      categoryId: product.categoryId,
+      quantity,
+      unitPrice: product.price,
+    })),
+    offers,
+    branchId,
+  );
+  const payable = Math.max(0, totalPrice - cartOffers.discount);
   const freeFrom = selectedBranch?.free_delivery_threshold ?? 100;
   const baseFee = selectedBranch?.delivery_fee ?? 10;
-  const delivery = totalPrice >= freeFrom ? 0 : baseFee;
+  const delivery = payable >= freeFrom ? 0 : baseFee;
   const { exclusive: netSubtotal, vat: vatAmount } = splitInclusiveVat(totalPrice);
   const sar = t("ر.س", "SAR");
 
@@ -66,6 +80,12 @@ const CartPage = () => {
             {items.map(({ product, quantity }) => {
               const displayName =
                 lang === "en" && product.nameEn ? product.nameEn : product.name;
+              const lineOffer = cartOffers.byProduct[product.id];
+              const badgeOffer = badgeOfferFor(offers, {
+                productId: product.id,
+                categoryId: product.categoryId,
+                branchId,
+              });
               return (
                 <div key={product.id} className="flex gap-4 bg-card rounded-xl border p-4">
                   <Link to={`/product/${product.id}`} className="shrink-0">
@@ -90,6 +110,25 @@ const CartPage = () => {
                         {(product.price * quantity).toFixed(1)} {sar}
                       </span>
                     </div>
+                    {lineOffer ? (
+                      <p className="mt-1.5 text-[11px] font-semibold text-primary">
+                        {t(
+                          `${offerBadgeLabel(lineOffer.offer)} — وفّرت ${lineOffer.discount.toFixed(2)} ${sar}`,
+                          `${offerBadgeLabel(lineOffer.offer, "en")} — you saved ${lineOffer.discount.toFixed(2)} ${sar}`,
+                        )}
+                      </p>
+                    ) : badgeOffer ? (
+                      <p className="mt-1.5 text-[11px] text-muted-foreground">
+                        {t(
+                          `أضف ${unitsToNextReward(badgeOffer, quantity)} للحصول على ${badgeOffer.get_quantity} ${
+                            badgeOffer.reward_percent >= 100 ? "مجاناً" : `بخصم ${badgeOffer.reward_percent}%`
+                          }`,
+                          `Add ${unitsToNextReward(badgeOffer, quantity)} more to get ${badgeOffer.get_quantity} ${
+                            badgeOffer.reward_percent >= 100 ? "free" : `at ${badgeOffer.reward_percent}% off`
+                          }`,
+                        )}
+                      </p>
+                    ) : null}
                   </div>
                   <button onClick={() => removeItem(product.id)} className="text-muted-foreground hover:text-destructive transition-colors self-start">
                     <Trash2 className="h-4 w-4" />
@@ -110,6 +149,12 @@ const CartPage = () => {
                 <span className="text-muted-foreground">{t("ضريبة القيمة المضافة (15%)", "VAT (15%)")}</span>
                 <span>{vatAmount.toFixed(2)} {sar}</span>
               </div>
+              {cartOffers.discount > 0 && (
+                <div className="flex justify-between text-primary font-semibold">
+                  <span>{t("عروض الكمية", "Quantity offers")}</span>
+                  <span>−{cartOffers.discount.toFixed(2)} {sar}</span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span className="text-muted-foreground">{t("التوصيل", "Delivery")}</span>
                 <span className={delivery === 0 ? "text-success" : ""}>
@@ -118,7 +163,7 @@ const CartPage = () => {
               </div>
               <div className="border-t pt-2 mt-2 flex justify-between font-heading font-bold text-lg">
                 <span>{t("الإجمالي", "Total")}</span>
-                <span className="text-primary">{(totalPrice + delivery).toFixed(2)} {sar}</span>
+                <span className="text-primary">{(payable + delivery).toFixed(2)} {sar}</span>
               </div>
             </div>
             <Link to="/checkout">
