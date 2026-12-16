@@ -14,7 +14,6 @@ import { pickTodayOffers, pickWeekendOffers } from "@/lib/home-sections";
 import type { HomeSectionConfig } from "@/lib/home-layout";
 import HomeSections from "@/components/home/HomeSections";
 import HomeProductRail from "@/components/home/HomeProductRail";
-import HomeBannerSection from "@/components/home/HomeBannerSection";
 import { useSessionUserId } from "@/hooks/useSessionUserId";
 
 const DEFAULT_MAX = 12;
@@ -106,11 +105,6 @@ const HomeLayoutRenderer = () => {
     <div className="space-y-8">
       {sections.map((section) => {
         switch (section.id) {
-          case "hero":
-            return <HomeBannerSection key={section.id} sectionId={section.id} slides={section.slides || []} tall />;
-          case "promo_banner":
-          case "secondary_banner":
-            return <HomeBannerSection key={section.id} sectionId={section.id} slides={section.slides || []} />;
           case "categories":
             return <HomeSections key={section.id} />;
           // Product sections need a selected branch (stock / prices are per branch).

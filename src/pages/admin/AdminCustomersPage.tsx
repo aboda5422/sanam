@@ -231,7 +231,7 @@ const AdminCustomersPage = () => {
         discount_percent: (p as any).discount_percent || 0,
         email: (() => {
           const em = emailByUser.get(p.user_id) || "";
-          return em.endsWith("@staff.sanam") || em.endsWith("@staff.tomo") ? "" : em;
+          return em.endsWith("@staff.sanam") ? "" : em;
         })(),
         national_address: nationalByUser.get(p.user_id)?.address || null,
         order_count: orderStats[p.user_id]?.count || 0,

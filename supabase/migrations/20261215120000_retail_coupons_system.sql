@@ -1,5 +1,5 @@
 -- Sanam retail coupons system (real implementation; replaces stub coupons + fake preview_coupon_code)
--- Idempotent. Adapted from Tomo (retail_coupons_system + prepaid_coupons + pos_coupon_code_redemption
+-- Idempotent. Adapted from the reference implementation (retail_coupons_system + prepaid_coupons + pos_coupon_code_redemption
 -- + server-side coupon math in create_order). No AAL2 / MFA gates: panel access via is_panel_user().
 
 -- ============================================================

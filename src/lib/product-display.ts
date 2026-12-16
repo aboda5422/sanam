@@ -1,4 +1,4 @@
-/** Localized product/category title — English uses name_en / nameEn when present (Tomo pattern). */
+/** Localized product/category title — English uses name_en / nameEn when present. */
 export function productDisplayName(
   product:
     | { name?: string | null; name_en?: string | null; nameEn?: string | null }

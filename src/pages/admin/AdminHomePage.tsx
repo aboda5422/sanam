@@ -13,11 +13,8 @@ import {
   mergeHomeLayout,
   type HomeLayoutConfig,
   type HomeSectionConfig,
-  type HomeBannerSlide,
 } from "@/lib/home-layout";
 import { toast } from "sonner";
-
-const BANNER_SECTION_IDS = new Set(["hero", "promo_banner", "secondary_banner"]);
 
 function moveItem<T>(list: T[], from: number, to: number): T[] {
   if (to < 0 || to >= list.length) return list;
@@ -58,18 +55,6 @@ const AdminHomePage = () => {
     });
   };
 
-  const updateSlide = (sectionId: string, slideId: string, patch: Partial<HomeBannerSlide>) => {
-    setDraft({
-      sections: draft.sections.map((s) => {
-        if (s.id !== sectionId || !s.slides) return s;
-        return {
-          ...s,
-          slides: s.slides.map((slide) => (slide.id === slideId ? { ...slide, ...patch } : slide)),
-        };
-      }),
-    });
-  };
-
   const reorder = (index: number, dir: -1 | 1) => {
     const ordered = moveItem(sections, index, index + dir) as HomeSectionConfig[];
     setDraft({ sections: ordered });
@@ -90,7 +75,7 @@ const AdminHomePage = () => {
               ترتيب أقسام الصفحة الرئيسية
             </CardTitle>
             <CardDescription>
-              تحكم بإظهار وإخفاء وترتيب الأقسام التسويقية والبنرات دون تعديل برمجي. التغييرات تظهر فوراً
+              تحكم بإظهار وإخفاء وترتيب أقسام الصفحة الرئيسية دون تعديل برمجي. التغييرات تظهر فوراً
               بعد الحفظ على تطبيق الجوال والموقع.
             </CardDescription>
           </CardHeader>
@@ -167,7 +152,7 @@ const AdminHomePage = () => {
                           dir="ltr"
                         />
                       </div>
-                      {!BANNER_SECTION_IDS.has(section.id) && section.id !== "assistant" && (
+                      {section.id !== "assistant" && (
                         <>
                           <div>
                             <Label className="text-xs">وصف مختصر</Label>
@@ -225,74 +210,6 @@ const AdminHomePage = () => {
                       )}
                     </div>
 
-                    {BANNER_SECTION_IDS.has(section.id) && section.slides && (
-                      <div className="space-y-3 border-t pt-3">
-                        <p className="text-xs font-medium text-muted-foreground">شرائح البنر</p>
-                        {section.slides.map((slide) => (
-                          <div
-                            key={slide.id}
-                            className="rounded-xl border bg-muted/30 p-3 space-y-2"
-                          >
-                            <div className="grid gap-2 sm:grid-cols-2">
-                              <div>
-                                <Label className="text-xs">عنوان الشريحة</Label>
-                                <Input
-                                  value={slide.title}
-                                  onChange={(e) =>
-                                    updateSlide(section.id, slide.id, { title: e.target.value })
-                                  }
-                                />
-                              </div>
-                              <div>
-                                <Label className="text-xs">رابط الصورة</Label>
-                                <Input
-                                  value={slide.image || ""}
-                                  onChange={(e) =>
-                                    updateSlide(section.id, slide.id, { image: e.target.value })
-                                  }
-                                  dir="ltr"
-                                  placeholder="https://..."
-                                />
-                              </div>
-                              <div className="sm:col-span-2">
-                                <Label className="text-xs">النص الثانوي</Label>
-                                <Textarea
-                                  rows={2}
-                                  value={slide.subtitle || ""}
-                                  onChange={(e) =>
-                                    updateSlide(section.id, slide.id, {
-                                      subtitle: e.target.value,
-                                    })
-                                  }
-                                />
-                              </div>
-                              <div>
-                                <Label className="text-xs">نص الزر</Label>
-                                <Input
-                                  value={slide.ctaLabel || ""}
-                                  onChange={(e) =>
-                                    updateSlide(section.id, slide.id, {
-                                      ctaLabel: e.target.value,
-                                    })
-                                  }
-                                />
-                              </div>
-                              <div>
-                                <Label className="text-xs">رابط الزر</Label>
-                                <Input
-                                  value={slide.ctaUrl || ""}
-                                  onChange={(e) =>
-                                    updateSlide(section.id, slide.id, { ctaUrl: e.target.value })
-                                  }
-                                  dir="ltr"
-                                  placeholder="/categories"
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
                   </div>
                 </div>
               </CardContent>

@@ -1,4 +1,4 @@
--- Offers schedule + real bestsellers + one-click reorder (ported/adapted from Tomo)
+-- Offers schedule + real bestsellers + one-click reorder (ported/adapted from the reference implementation)
 -- 1) offer schedule columns (products = storefront row, product_branch = catalog overlay)
 -- 2) catalog_branch_products exposes the schedule columns (appended at the end)
 -- 3) expire_product_offers() restores list price after offer_ends_at (+ pg_cron every 5 min)

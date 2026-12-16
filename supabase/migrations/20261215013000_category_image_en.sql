@@ -1,4 +1,4 @@
--- Future EN media for categories (Tomo-style localization path)
+-- Future EN media for categories (localization path)
 ALTER TABLE public.categories
   ADD COLUMN IF NOT EXISTS image_en text;
 

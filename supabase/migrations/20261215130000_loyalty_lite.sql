@@ -1,4 +1,4 @@
--- Sanam loyalty lite (points). Ported from Tomo (20261110030000_loyalty_lite + loyalty parts of
+-- Sanam loyalty lite (points). Ported from the reference implementation (20261110030000_loyalty_lite + loyalty parts of
 -- 20261110100000_polish_loyalty_pos_zatca), adapted to Sanam:
 --   * order_status has NO awaiting_payment: checkout redeem only on 'pending'
 --   * no assert_admin_aal2 / MFA: panel access via is_panel_user() (+ is_super_admin)
